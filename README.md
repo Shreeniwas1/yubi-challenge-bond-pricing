@@ -5,9 +5,9 @@ A deterministic, high-throughput engine for pricing fixed-rate bonds. It takes t
 - Macaulay and modified duration, convexity, DV01 and yield elasticity
 - Z-spread over a benchmark curve
 
-It supports every common day-count convention, business calendars, short and long stub coupons, the end-of-month rule, step-up coupons and amortising principal.
+It supports every common day-count convention, business calendars, short and long stub coupons, the end-of-month rule, step-up coupons, amortising principal, ex-coupon periods and callable bonds (yield-to-worst).
 
-The results match **QuantLib to around 1e-12**. A property-based suite checks about 3,500 randomly generated bonds on every test run. QuantLib is only a test oracle: the engine shares no code with it.
+The results match **QuantLib to within 5e-14** (worst case over 2,000 random bonds, printed by the demo), and a property-based suite checks about 3,500 more on every test run. QuantLib is only a test oracle: the engine shares no code with it. [CI](.github/workflows/ci.yml) runs lint, the tests, a coverage gate and the timed one-command Docker run on every push.
 
 ## Run it (one command)
 
@@ -21,7 +21,8 @@ The run builds the image, prices the sample book (2,016 term sheets, 2,700+ quot
 
 | Task | Command |
 |---|---|
-| Price your own data | `docker run --rm -v "$PWD:/w" bondengine bondengine price --bonds /w/bonds.csv --market /w/market.json --out /w/results.csv` |
+| Price your own data | `docker run --rm -v "$PWD:/w" bondengine bondengine price --bonds /w/bonds.csv --market /w/market.json --out /w/results.csv` (add `--workers N`; batches of 20k+ quotes are split across cores) |
+| Lint / coverage | `make lint`, `make cov` |
 | Tests only | `make test` (or `docker run --rm bondengine pytest`) |
 | Benchmarks | `make bench` |
 | HTTP API + UI | `make serve`, then open http://localhost:8000 |
@@ -42,6 +43,8 @@ The run builds the image, prices the sample book (2,016 term sheets, 2,700+ quot
 | `end_of_month`, `first_coupon_date` | End-of-month roll rule; short or long first coupon |
 | `settlement_days`, `face`, `redemption`, `yield_frequency` | Settlement lag (T+n business days), face value, redemption (% of face) and yield compounding |
 | `step_coupons` | `[{"effective_from", "rate"}]` |
+| `call_schedule` | `[{"date", "price"}]` on coupon dates; adds `yield_to_worst` and `workout_date` to the output |
+| `ex_coupon_days`, `ex_coupon_business` | Ex-coupon period in calendar or business days (the `UK_GILT` preset uses 7 business days) |
 | `amortization` | `[{"date", "percent_of_face"}]` (on coupon dates) |
 
 **Market data** is JSON: a `valuation_date`; `quotes` of type `clean`, `dirty`, `yield` or `z_spread`, each with an optional `curve` and `settlement_date`; `curves` as zero rates by tenor (continuously compounded); and `holidays` per calendar. See `data/sample_market.json`.
@@ -79,6 +82,8 @@ term sheet (JSON/CSV) ──► models.TermSheet (pydantic validation, presets)
 | `models.py`, `io.py` | Validated input schemas, CSV/JSON loading, deterministic output (10 dp) |
 | `api.py`, `static/` | REST endpoints (`/v1/analytics`, `/v1/cashflows`, `/v1/batch`, `/v1/conventions`) and a single-page UI |
 | `sample.py` | Deterministic synthetic book covering every convention, plus adversarial rows |
+| `bench.py` | Benchmarks: repeated trials with 95% confidence intervals, bootstrap percentile CIs, scaling, multi-core |
+| `validation.py`, `reference.py` | Accuracy report: error distributions against the QuantLib oracle (dev dependency only) |
 
 ## Tests (`tests/`, 91 tests, about 20 s)
 
@@ -101,4 +106,4 @@ term sheet (JSON/CSV) ──► models.TermSheet (pydantic validation, presets)
 - **`test_daycount.py`**: published ISDA Act/Act examples, 30/360 variants and business-day conventions.
 - **`test_api.py`**, **`test_io_sample.py`**: the API contract, CSV/JSON loading, deterministic sample generation, and isolation of bad rows.
 
-See [SUBMISSION.md](SUBMISSION.md) for the design write-up and [docs/AI_AUDIT.md](docs/AI_AUDIT.md) for the AI-assistance log.
+See [SUBMISSION.md](SUBMISSION.md) for the design write-up, [docs/DEFENSE.md](docs/DEFENSE.md) for design rationale and a guide to making live changes, and [docs/AI_AUDIT.md](docs/AI_AUDIT.md) for the AI-assistance log.
