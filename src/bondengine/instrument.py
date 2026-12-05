@@ -54,6 +54,9 @@ class Bond:
     # receive that coupon, and accrued interest turns negative.
     ex_coupon_days: int = 0
     ex_coupon_business: bool = False        # count business days (else calendar days)
+    # ((call date, call price % of outstanding face), ...); dates must be coupon dates.
+    # Drives yield-to-call / yield-to-worst; yield-to-maturity is unaffected.
+    call_schedule: tuple[tuple[date, float], ...] = field(default=())
 
     def __reduce__(self):
         # Rebuild through __init__ so the cached hash is recomputed in the
@@ -80,6 +83,9 @@ class Bond:
             raise ValueError(f"{self.bond_id}: settlement_days must be >= 0")
         if self.frequency == 0 and (self.step_coupons or self.amortization):
             raise ValueError(f"{self.bond_id}: zero-coupon bonds cannot step or amortise")
+        for d, px in self.call_schedule:
+            if not (self.issue_date < d < self.maturity_date) or not 0 < px < 1000:
+                raise ValueError(f"{self.bond_id}: invalid call ({d}, {px})")
         total_amort = sum(p for _, p in self.amortization)
         if total_amort >= 100.0 - 1e-9:
             raise ValueError(f"{self.bond_id}: amortisation must repay < 100% before maturity")
@@ -172,6 +178,9 @@ def build_cashflows(bond: Bond) -> CashFlowSet:
     for d in amort:
         if d not in valid_dates:
             raise ValueError(f"{bond.bond_id}: amortisation date {d} is not an interim coupon date")
+    for d, _ in bond.call_schedule:
+        if d not in valid_dates:
+            raise ValueError(f"{bond.bond_id}: call date {d} is not an interim coupon date")
 
     dates = sched.dates
     n = len(dates) - 1

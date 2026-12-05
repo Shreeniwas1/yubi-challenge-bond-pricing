@@ -262,11 +262,14 @@ class Analytics:
     yield_elasticity: float        # (dP/P) / (dy/y)
     next_coupon_date: date | None
     remaining_cashflows: int
+    yield_to_worst: float | None = None    # callable bonds only
+    workout_date: date | None = None       # redemption date that produces the worst yield
 
     def as_dict(self) -> dict:
         d = self.__dict__.copy()
         d["settlement"] = self.settlement.isoformat()
         d["next_coupon_date"] = self.next_coupon_date.isoformat() if self.next_coupon_date else None
+        d["workout_date"] = self.workout_date.isoformat() if self.workout_date else None
         return d
 
 
@@ -283,6 +286,8 @@ def analytics(bond: Bond, settlement: date, *, ytm: float | None = None,
     p, dp, d2p = _pv_and_derivs(lf, ytm)
     mod = -dp / p
     f = lf.frequency
+    ytw, workout = (yield_to_worst(bond, settlement, p, ytm) if bond.call_schedule
+                    else (None, None))
     return Analytics(
         bond_id=bond.bond_id,
         settlement=settlement,
@@ -298,4 +303,39 @@ def analytics(bond: Bond, settlement: date, *, ytm: float | None = None,
         yield_elasticity=-mod * ytm,
         next_coupon_date=lf.pay_dates[0] if lf.pay_dates else None,
         remaining_cashflows=len(lf.amounts),
+        yield_to_worst=ytw,
+        workout_date=workout,
     )
+
+
+def to_call_flows(bond: Bond, settlement: date, call_date: date, call_price: float) -> LiveFlows:
+    """Live flows if the issuer redeems on ``call_date`` at ``call_price`` (% of outstanding).
+
+    Flows up to and including the call date's payments are kept unchanged (same
+    stepwise times, so the call scenario is priced on exactly the same basis as
+    maturity); the bond then repays its outstanding face at the call price.
+    """
+    lf = live_flows(bond, settlement)
+    cfs = build_cashflows(bond)
+    call_pay = bond.cal.adjust(call_date, bond.payment_convention)
+    k = bisect.bisect_right(lf.pay_dates, call_pay)
+    outstanding = cfs.notional_at(call_pay)
+    amounts = (*lf.amounts[:k], outstanding * call_price / 100.0)
+    times = (*lf.times[:k], lf.times[k - 1])
+    return LiveFlows(settlement, amounts, times, (*lf.pay_dates[:k], call_pay), lf.notional,
+                     lf.accrued_amount, lf.frequency)
+
+
+def yield_to_worst(bond: Bond, settlement: date, dirty: float,
+                   ytm: float | None = None) -> tuple[float, date]:
+    """Lowest yield over maturity and every call date after settlement."""
+    lf = live_flows(bond, settlement)
+    worst_y = ytm if ytm is not None else solve_yield(lf, dirty)
+    worst_d = lf.pay_dates[-1]
+    for d, px in bond.call_schedule:
+        if bond.cal.adjust(d, bond.payment_convention) <= settlement:
+            continue
+        y = solve_yield(to_call_flows(bond, settlement, d, px), dirty)
+        if y < worst_y:
+            worst_y, worst_d = y, d
+    return worst_y, worst_d

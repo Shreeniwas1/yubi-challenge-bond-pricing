@@ -339,3 +339,53 @@ def test_ex_coupon_gilt_style():
     assert 1.9 < d_cum - d_xd < 2.1
     assert abs(clean_price(bond, date(2025, 7, 10), 0.05) - clean_price(bond, ex, 0.05)) < 0.02
     assert accrued_interest(bond, pay) == 0.0
+
+
+# ---------------------------------------------------------------- callable bonds
+
+def _callable(calls):
+    return Bond("C", date(2020, 3, 15), date(2035, 3, 15), 0.08, 2, DayCount.THIRTY_360_BOND,
+                calendar="NULL", call_schedule=tuple(calls))
+
+
+def test_yield_to_call_equals_bullet_bond_maturing_on_call_date():
+    """Calling at par on a coupon date == a bullet bond that matures on that date."""
+    callable_ = _callable([(date(2028, 3, 15), 100.0)])
+    bullet = Bond("B", date(2020, 3, 15), date(2028, 3, 15), 0.08, 2, DayCount.THIRTY_360_BOND,
+                  calendar="NULL")
+    s = date(2025, 7, 22)
+    from bondengine.pricing import solve_yield, to_call_flows
+    for clean in (92.0, 100.0, 108.0):
+        dirty = clean + accrued_interest(callable_, s)
+        ytc = solve_yield(to_call_flows(callable_, s, date(2028, 3, 15), 100.0), dirty)
+        assert math.isclose(ytc, yield_from_clean(bullet, s, clean), abs_tol=1e-13)
+
+
+def test_yield_to_worst_picks_call_when_trading_at_premium_and_maturity_at_discount():
+    bond = _callable([(date(2027, 3, 15), 102.0), (date(2030, 3, 15), 101.0)])
+    s = date(2025, 7, 22)
+    prem = analytics(bond, s, clean=112.0)
+    assert prem.yield_to_worst < prem.ytm and prem.workout_date == date(2027, 3, 15)
+    disc = analytics(bond, s, clean=85.0)
+    assert disc.yield_to_worst == disc.ytm and disc.workout_date == date(2035, 3, 15)
+
+
+def test_past_calls_ignored_and_invalid_calls_rejected():
+    bond = _callable([(date(2022, 3, 15), 100.0), (date(2030, 3, 15), 100.0)])
+    a = analytics(bond, date(2025, 7, 22), clean=110.0)
+    assert a.workout_date == date(2030, 3, 15)
+    with pytest.raises(ValueError, match="not an interim coupon date"):
+        build_cashflows(_callable([(date(2030, 4, 1), 100.0)]))
+    with pytest.raises(ValueError, match="invalid call"):
+        _callable([(date(2040, 3, 15), 100.0)])
+
+
+def test_batch_reports_yield_to_worst():
+    bonds, _ = parse_term_sheets([{
+        "bond_id": "CALL", "issue_date": "2020-03-15", "maturity_date": "2035-03-15",
+        "coupon_rate": 0.08, "frequency": 2, "day_count": "30/360", "calendar": "NULL",
+        "call_schedule": [{"date": "2027-03-15", "price": 102.0}]}])
+    market = MarketData.model_validate({"valuation_date": "2025-07-21",
+                                        "quotes": [{"bond_id": "CALL", "type": "clean", "value": 112}]})
+    row = price_batch(bonds, market).rows[0]
+    assert row["workout_date"] == "2027-03-15" and row["yield_to_worst"] < row["ytm"]

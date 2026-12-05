@@ -42,6 +42,12 @@ class Amortization(BaseModel):
     percent_of_face: float = Field(gt=0, lt=100)
 
 
+class Call(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date: date
+    price: float = Field(gt=0, lt=1000, allow_inf_nan=False)
+
+
 class TermSheet(BaseModel):
     """External representation of a fixed-rate bond term sheet."""
 
@@ -66,6 +72,7 @@ class TermSheet(BaseModel):
     yield_frequency: int | None = None
     step_coupons: list[StepCoupon] = Field(default_factory=list)
     amortization: list[Amortization] = Field(default_factory=list)
+    call_schedule: list[Call] = Field(default_factory=list)
     ex_coupon_days: int | None = None
     ex_coupon_business: bool | None = None
 
@@ -125,6 +132,7 @@ class TermSheet(BaseModel):
             yield_frequency=self.yield_frequency,
             step_coupons=tuple(sorted((s.effective_from, s.rate) for s in self.step_coupons)),
             amortization=tuple(sorted((a.date, a.percent_of_face) for a in self.amortization)),
+            call_schedule=tuple(sorted((c.date, c.price) for c in self.call_schedule)),
             ex_coupon_days=self.ex_coupon_days,           # type: ignore[arg-type]
             ex_coupon_business=self.ex_coupon_business,   # type: ignore[arg-type]
         )

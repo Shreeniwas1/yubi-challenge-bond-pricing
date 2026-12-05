@@ -30,7 +30,7 @@ from .calendar import WEEKENDS_ONLY, Calendar, register_calendar
 from .curve import ZeroCurve, dirty_from_spread, z_spread
 from .instrument import Bond
 from .models import MarketData, QuoteType, TermSheet
-from .pricing import MIN_YIELD, LiveFlows, PricingError, live_flows, solve_yield
+from .pricing import MIN_YIELD, LiveFlows, PricingError, live_flows, solve_yield, yield_to_worst
 
 NEWTON_ITERS = 60
 TOL = 1e-13
@@ -333,6 +333,12 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
                 "next_coupon_date": lf.pay_dates[0].isoformat(),
                 "z_spread": None,
             }
+            if bond.call_schedule:
+                try:
+                    ytw, workout = yield_to_worst(bond, lf.settlement, float(p[i]), float(y[i]))
+                    row["yield_to_worst"], row["workout_date"] = ytw, workout.isoformat()
+                except PricingError as exc:
+                    row["yield_to_worst_error"] = str(exc)
             if curve is not None:
                 if q.type is QuoteType.Z_SPREAD:
                     row["z_spread"] = q.value
