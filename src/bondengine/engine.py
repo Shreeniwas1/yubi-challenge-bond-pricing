@@ -38,54 +38,99 @@ TOL = 1e-13
 
 @dataclass
 class PackedFlows:
-    amounts: np.ndarray     # (n, m), zero-padded
-    times: np.ndarray       # (n, m)
+    """All live cash flows of a batch in one flat (CSR-style) layout.
+
+    ``amounts[k]``, ``times[k]`` belong to bond ``row[k]``; bond ``i`` owns the
+    slice ``offsets[i]:offsets[i+1]``. Unlike a padded ``(n, max_flows)``
+    matrix, work is proportional to the real number of cash flows, so one
+    40-year monthly bond does not inflate the cost of every other row.
+    Discount factors are ``exp(-f*t * log1p(y/f))``: one log per bond and one
+    exp per flow instead of a ``pow`` per flow.
+    """
+
+    amounts: np.ndarray     # (F,)
+    times: np.ndarray       # (F,) cumulative year fractions
+    row: np.ndarray         # (F,) owning bond index
+    offsets: np.ndarray     # (n+1,)
     freq: np.ndarray        # (n,)
     scale: np.ndarray       # (n,) = 100 / notional
     accrued: np.ndarray     # (n,) per 100
 
+    @property
+    def n(self) -> int:
+        return self.freq.shape[0]
+
     @classmethod
     def pack(cls, flows: list[LiveFlows]) -> "PackedFlows":
-        n = len(flows)
-        m = max((len(lf.amounts) for lf in flows), default=1)
-        A = np.zeros((n, m))
-        T = np.zeros((n, m))
-        for i, lf in enumerate(flows):
-            k = len(lf.amounts)
-            A[i, :k] = lf.amounts
-            T[i, :k] = lf.times
+        counts = np.fromiter((len(lf.amounts) for lf in flows), dtype=np.int64, count=len(flows))
+        offsets = np.zeros(len(flows) + 1, dtype=np.int64)
+        np.cumsum(counts, out=offsets[1:])
+        amounts = np.fromiter((a for lf in flows for a in lf.amounts), dtype=float,
+                              count=int(offsets[-1]))
+        times = np.fromiter((t for lf in flows for t in lf.times), dtype=float,
+                            count=int(offsets[-1]))
+        row = np.repeat(np.arange(len(flows)), counts)
         freq = np.array([lf.frequency for lf in flows], dtype=float)
         scale = np.array([lf.scale for lf in flows])
         acc = np.array([lf.accrued_amount * lf.scale for lf in flows])
-        return cls(A, T, freq, scale, acc)
+        return cls(amounts, times, row, offsets, freq, scale, acc)
+
+    def take(self, idx: np.ndarray) -> "PackedFlows":
+        idx = np.asarray(idx, dtype=np.int64)
+        starts = self.offsets[idx]
+        counts = self.offsets[idx + 1] - starts
+        new_off = np.zeros(idx.size + 1, dtype=np.int64)
+        np.cumsum(counts, out=new_off[1:])
+        # flat positions of the selected bonds' flows, without a Python loop
+        pos = np.arange(int(new_off[-1])) - np.repeat(new_off[:-1] - starts, counts)
+        return PackedFlows(self.amounts[pos], self.times[pos], np.repeat(np.arange(idx.size), counts),
+                           new_off, self.freq[idx], self.scale[idx], self.accrued[idx])
+
+    def _weights(self, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        lb = np.log1p(y / self.freq)
+        f = self.freq[self.row]
+        w = self.amounts * np.exp(-(f * self.times) * lb[self.row])
+        return w, f
+
+    def price(self, y: np.ndarray) -> np.ndarray:
+        """Dirty prices only (no derivatives) - the scenario-repricing hot path."""
+        w, _ = self._weights(y)
+        return np.bincount(self.row, w, self.n) * self.scale
 
     def price_and_derivs(self, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        f = self.freq[:, None]
-        base = 1.0 + y[:, None] / f
-        df = base ** (-f * self.times)
-        w = self.amounts * df
-        p = w.sum(axis=1) * self.scale
+        w, f = self._weights(y)
+        base = 1.0 + y / self.freq
         wt = w * self.times
-        dp = -wt.sum(axis=1) * self.scale / base[:, 0]
-        d2p = (wt * (f * self.times + 1.0)).sum(axis=1) * self.scale / (
-            self.freq * base[:, 0] ** 2)
+        p = np.bincount(self.row, w, self.n) * self.scale
+        dp = -np.bincount(self.row, wt, self.n) * self.scale / base
+        d2p = np.bincount(self.row, wt * (f * self.times + 1.0), self.n) * self.scale / (
+            self.freq * base * base)
         return p, dp, d2p
 
 
 def solve_yields(packed: PackedFlows, target_dirty: np.ndarray,
                  flows: list[LiveFlows] | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """Vectorised Newton; returns (yields, converged_mask)."""
+    """Vectorised Newton; returns (yields, converged_mask).
+
+    Each iteration only evaluates the rows that have not yet converged, so the
+    cost tracks the hardest bonds rather than ``n_rows * max_iterations``.
+    """
     n = target_dirty.shape[0]
     y = np.full(n, 0.05)
     done = np.zeros(n, dtype=bool)
+    active = np.arange(n)
     for _ in range(NEWTON_ITERS):
-        p, dp, _ = packed.price_and_derivs(y)
-        step = np.where(dp != 0.0, (p - target_dirty) / np.where(dp != 0.0, dp, 1.0), 0.0)
-        y_new = np.maximum(y - step, MIN_YIELD + 1e-6)
-        conv = np.abs(y_new - y) <= TOL * np.maximum(1.0, np.abs(y))
-        y = np.where(done, y, y_new)
-        done |= conv
-        if done.all():
+        sub = packed.take(active)
+        ya = y[active]
+        p, dp, _ = sub.price_and_derivs(ya)
+        safe = np.where(dp != 0.0, dp, 1.0)
+        step = np.where(dp != 0.0, (p - target_dirty[active]) / safe, 0.0)
+        y_new = np.maximum(ya - step, MIN_YIELD + 1e-6)
+        conv = np.abs(y_new - ya) <= TOL * np.maximum(1.0, np.abs(ya))
+        y[active] = y_new
+        done[active[conv]] = True
+        active = active[~conv]
+        if active.size == 0:
             break
     # A stalled iterate (e.g. clamped at the yield floor) is not a solution:
     # verify the residual before trusting any row.
@@ -187,9 +232,7 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
         y = given.copy()
         if need.any():
             idx = np.flatnonzero(need)
-            sub = PackedFlows(packed.amounts[idx], packed.times[idx], packed.freq[idx],
-                              packed.scale[idx], packed.accrued[idx])
-            ys, _ = solve_yields(sub, target[idx], [flows[i] for i in idx])
+            ys, _ = solve_yields(packed.take(idx), target[idx], [flows[i] for i in idx])
             y[idx] = ys
         t2 = time.perf_counter()
         p, dp, d2p = packed.price_and_derivs(np.nan_to_num(y, nan=0.0))
