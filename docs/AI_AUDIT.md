@@ -23,3 +23,14 @@ sample-data generator, FastAPI/UI layer).
   to stubs.
 * **Fix:** `Calendar.advance_months` now applies the EOM rule, staying on the calendar month end for
   UNADJUSTED accrual even when that day is a holiday (31 Mar 2024 is a Sunday).
+
+## 3. Hand-written "known values" in tests were wrong
+* **What the AI produced:** expected values for 30/360 Bond Basis and 30/360 US from 29 Feb 2024 to 31 Mar 2024,
+  given as 31 and 30 days.
+* **Symptom:** the engine returned 32 and 31, and the test failed.
+* **Diagnosis:** in Bond Basis the day-31 rule only applies when the start day is 30 or later, and 29 Feb is
+  not. In the US variant the end-of-February rule only rewrites the end date when both dates are the last day
+  of February. QuantLib returns 32, 31 and 31, the same as the engine. The test was wrong, not the code.
+* **Lesson:** expected values typed in by hand (by a person or an AI) need an independent source too.
+  Every hard-coded constant in the suite is now either from a published ISDA example or cross-checked
+  against QuantLib.

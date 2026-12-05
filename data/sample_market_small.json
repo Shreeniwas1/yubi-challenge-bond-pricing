@@ -1,0 +1,162 @@
+{
+ "valuation_date": "2025-07-21",
+ "curves": {
+  "INR_GSEC": [
+   {
+    "tenor_years": 0.25,
+    "zero_rate": 0.062
+   },
+   {
+    "tenor_years": 0.5,
+    "zero_rate": 0.0623408
+   },
+   {
+    "tenor_years": 1,
+    "zero_rate": 0.06299128
+   },
+   {
+    "tenor_years": 2,
+    "zero_rate": 0.06417638
+   },
+   {
+    "tenor_years": 3,
+    "zero_rate": 0.06522223
+   },
+   {
+    "tenor_years": 5,
+    "zero_rate": 0.0669597
+   },
+   {
+    "tenor_years": 7,
+    "zero_rate": 0.06831284
+   },
+   {
+    "tenor_years": 10,
+    "zero_rate": 0.06980265
+   },
+   {
+    "tenor_years": 15,
+    "zero_rate": 0.07132437
+   },
+   {
+    "tenor_years": 20,
+    "zero_rate": 0.07213889
+   },
+   {
+    "tenor_years": 30,
+    "zero_rate": 0.07280823
+   },
+   {
+    "tenor_years": 40,
+    "zero_rate": 0.073
+   }
+  ],
+  "USD_TSY": [
+   {
+    "tenor_years": 0.25,
+    "zero_rate": 0.04
+   },
+   {
+    "tenor_years": 0.5,
+    "zero_rate": 0.04024786
+   },
+   {
+    "tenor_years": 1,
+    "zero_rate": 0.04072093
+   },
+   {
+    "tenor_years": 2,
+    "zero_rate": 0.04158282
+   },
+   {
+    "tenor_years": 3,
+    "zero_rate": 0.04234344
+   },
+   {
+    "tenor_years": 5,
+    "zero_rate": 0.04360706
+   },
+   {
+    "tenor_years": 7,
+    "zero_rate": 0.04459116
+   },
+   {
+    "tenor_years": 10,
+    "zero_rate": 0.04567465
+   },
+   {
+    "tenor_years": 15,
+    "zero_rate": 0.04678136
+   },
+   {
+    "tenor_years": 20,
+    "zero_rate": 0.04737374
+   },
+   {
+    "tenor_years": 30,
+    "zero_rate": 0.04786053
+   },
+   {
+    "tenor_years": 40,
+    "zero_rate": 0.048
+   }
+  ]
+ },
+ "holidays": {},
+ "quotes": [
+  {
+   "bond_id": "GS-2035",
+   "type": "yield",
+   "value": 0.0675,
+   "curve": "INR_GSEC"
+  },
+  {
+   "bond_id": "IN-CORP-2030",
+   "type": "clean",
+   "value": 101.25
+  },
+  {
+   "bond_id": "TBILL-182",
+   "type": "dirty",
+   "value": 97.0
+  },
+  {
+   "bond_id": "UST-10Y",
+   "type": "yield",
+   "value": 0.0435,
+   "curve": "USD_TSY"
+  },
+  {
+   "bond_id": "UST-STUB",
+   "type": "clean",
+   "value": 99.5,
+   "curve": "USD_TSY"
+  },
+  {
+   "bond_id": "CORP-US-EOM",
+   "type": "clean",
+   "value": 101.0
+  },
+  {
+   "bond_id": "GILT-2034",
+   "type": "dirty",
+   "value": 100.5
+  },
+  {
+   "bond_id": "OAT-2040",
+   "type": "yield",
+   "value": 0.03
+  },
+  {
+   "bond_id": "STEP-2029",
+   "type": "z_spread",
+   "value": 0.0075,
+   "curve": "USD_TSY"
+  },
+  {
+   "bond_id": "AMORT-2028",
+   "type": "clean",
+   "value": 98.0
+  }
+ ]
+}

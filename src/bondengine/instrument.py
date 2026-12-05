@@ -66,7 +66,7 @@ class Bond:
         if self.frequency == 0 and (self.step_coupons or self.amortization):
             raise ValueError(f"{self.bond_id}: zero-coupon bonds cannot step or amortise")
         total_amort = sum(p for _, p in self.amortization)
-        if total_amort >= 100.0 + 1e-9:
+        if total_amort >= 100.0 - 1e-9:
             raise ValueError(f"{self.bond_id}: amortisation must repay < 100% before maturity")
         if self.yield_frequency is not None and self.yield_frequency not in (1, 2, 4, 12):
             raise ValueError(f"{self.bond_id}: yield_frequency must be 1, 2, 4 or 12")

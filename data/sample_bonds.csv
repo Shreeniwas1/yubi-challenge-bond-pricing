@@ -1,0 +1,11 @@
+bond_id,preset,issue_date,maturity_date,coupon_rate,frequency,day_count,calendar,accrual_convention,payment_convention,end_of_month,first_coupon_date,settlement_days,face,redemption,yield_frequency,step_coupons,amortization
+GS-2035,IN_GSEC,2025-01-15,2035-01-15,0.0675,,,,,,,,,,,,,
+IN-CORP-2030,IN_CORP,2023-03-31,2030-03-31,0.085,,,,,,,,,,,,,
+TBILL-182,IN_TBILL,2025-06-01,2025-12-01,0,,,,,,,,,,,,,
+UST-10Y,US_TSY,2025-05-15,2035-05-15,0.0425,,,,,,,,,,,,,
+UST-STUB,US_TSY,2025-02-10,2030-08-15,0.04,,,,,,,2025-08-15,,,,,,
+CORP-US-EOM,US_CORP,2022-09-30,2032-09-30,0.0575,,,,,,true,,,,,,,
+GILT-2034,UK_GILT,2024-01-31,2034-07-31,0.04,,,,,,,,,,,,,
+OAT-2040,EUR_GOVT,2020-05-25,2040-05-25,0.0275,,,,,,,,,,,,,
+STEP-2029,,2024-01-15,2029-01-15,0.05,2,30/360,,,,,,1,,,,"[{""effective_from"": ""2026-01-15"", ""rate"": 0.06}]",
+AMORT-2028,,2023-06-30,2028-06-30,0.07,2,ACT/365F,,,,,,1,,,,,"[{""date"": ""2026-06-30"", ""percent_of_face"": 25}, {""date"": ""2027-06-30"", ""percent_of_face"": 25}]"
