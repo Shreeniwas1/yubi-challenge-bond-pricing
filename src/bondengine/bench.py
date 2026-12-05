@@ -129,7 +129,7 @@ def run_bench(n_bonds: int = 3000, scenarios: int = 100, seed: int = 11, n_trial
 
     # scaling: per-bond cost of a full yield solve + risk vs batch size
     scale = []
-    for size in (10, 100, 1000, n):
+    for size in sorted({10, 100, 1000, n}):
         idx = np.arange(min(size, n))
         sp = packed.take(idx)
         tg = targets[idx]

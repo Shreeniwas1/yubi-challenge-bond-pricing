@@ -32,39 +32,32 @@ From a term sheet and a quote (clean or dirty price, yield, or Z-spread), produc
 **Batch layout.** Live flows are packed into flat CSR arrays, so work is proportional to the actual number of flows; padding would charge every row for the longest bond. Each iteration uses one `log1p` per bond and one `exp` per flow, sums with `np.bincount`, and drops rows that have converged. LRU caches keyed by the immutable `Bond` hold schedules and flows.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-**Guarantees, enforced by 91 tests:**
-- Matches QuantLib to about 1e-12 on around 3,500 random bonds per run, across all day counts, frequencies, calendars, business-day conventions, EOM rules and stubs.
-- clean + accrued = dirty; price strictly decreasing and convex in yield; yield→price round trip to 1e-12.
-- A par bond is at par on coupon dates; zero-coupon duration equals maturity; pull to par.
-- Output is bit-identical across runs and independent of quote order; vectorised results equal scalar.
+**Guarantees, enforced by 100+ tests (92% coverage, CI on every push):**
+- Matches QuantLib on about 3,500 random bonds per run across all conventions, stubs and ex-coupon rules. The demo reports the worst error over 2,000 more: 4.7e-14.
+- clean + accrued = dirty; price strictly decreasing and convex; yield→price round trip to 1e-12; yield-to-call equals a bullet bond maturing on the call date.
+- Fuzzed term sheets, quotes, CSV and API bodies never crash or return a 5xx. Every input becomes exactly one result or one error.
+- Output is bit-identical across runs, independent of quote order, and identical serial vs multi-core.
 
-**Edge cases:**
-- leap-day and month-end maturities; settlement on a coupon date
-- holiday-adjusted payments, step-ups, amortisation
-- NaN or negative prices, matured bonds, settlement before issue
-- zero-day 30/360 accruals; stubs paid past their reference period (QuantLib rejects these)
+**Edge cases:** leap-day/month-end maturities, settlement on coupon and ex-coupon dates, step-ups, amortisation, calls, NaN/negative prices, matured bonds, 100-year bonds, ±200% yields, and stubs paid past their reference period (QuantLib rejects them).
 
 ## 6. Empirical Benchmarks
-Measured in Docker (python 3.12.11, numpy 2.2.6, x86_64, single thread) on 3,000 synthetic bonds:
+Measured in Docker (python 3.12.11, numpy 2.2.6, x86_64, 6 vCPU); means of repeated trials with 95% CIs:
 
 | Metric | Result |
 |---|---|
-| Vectorised repricing | 2.27M prices/s (28× scalar) |
-| Vectorised yield solve | 204k yields/s, max error 1.9e-15, all converged |
-| Single bond, warm (price→yield + risk) | p50 28 µs, p99 218 µs |
-| Single bond, cold (including schedule build) | p50 148 µs, p99 1.3 ms |
-| 2,700-quote book, end to end | 0.64 s |
+| Vectorised repricing | 3.4M prices/s ±5% (43× scalar) |
+| Vectorised yield solve | 254k yields/s ±7%, max error 1.9e-15 |
+| Single bond, warm | p50 30 µs [28.7, 31.2] |
+| Single bond, cold | p50 196 µs [190, 202] |
+| 40k-quote cold batch | 10.7 s → 3.8 s on 6 workers (2.8×) |
 
-Reproduce with `bondengine bench`.
+`bondengine bench` reproduces these.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- Caches trade memory (about 24 B per flow) for speed; Python/NumPy trades peak speed for auditability.
-- **Bottleneck at 10×:** building schedules and cash flows in pure Python is about 80% of batch time.
-- **Remedies:**
-  - persist packed flows per bond, invalidated only when the term sheet changes
-  - port schedule generation and day counts to Rust/Numba
-  - shard bonds across stateless workers
-- Holiday calendars are process-global and would need per-tenant namespacing.
+- Caches trade memory (about 24 B per flow) for speed.
+- **Bottleneck at 10×:** cold schedule construction in pure Python, about 80% of batch time. Process sharding (built) scales sub-linearly because of pickling.
+- **Remedies:** persist packed flows per bond; port schedule generation and day counts to Rust/Numba; shard across stateless workers.
+- Holiday calendars are process-global, and conflicting redefinitions are refused.
 
 ## 8. AI Assistance Audit Log
 **Tools:** Claude Code, with Opus 5.5 for design and core maths and Sonnet 5.5 subagents for boilerplate (sample generator, API/UI).
