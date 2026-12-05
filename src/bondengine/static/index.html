@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bond Analytics</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--line:#dfe3e8;--ink:#1c2430;--mute:#667085;--accent:#1f5eff;--accent-soft:#e8efff;--err:#b42318;--errbg:#fef3f2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+header{padding:14px 24px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;align-items:baseline;gap:12px}
+header h1{font-size:16px;margin:0;font-weight:650}
+header span{color:var(--mute);font-size:12px}
+main{display:grid;grid-template-columns:340px 1fr;gap:20px;padding:20px 24px;max-width:1280px;margin:0 auto}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:0 0 12px;font-weight:600}
+label{display:block;font-size:12px;color:var(--mute);margin-bottom:10px}
+input,select{width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;font:inherit;color:var(--ink);background:#fff;font-variant-numeric:tabular-nums}
+input:focus,select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.check{display:flex;align-items:center;gap:8px}.check input{width:auto;margin:0}
+.modes{display:flex;gap:14px;margin:4px 0 8px;font-size:13px;color:var(--ink)}
+.modes label{margin:0;display:flex;gap:5px;align-items:center;color:var(--ink)}.modes input{width:auto;margin:0}
+button{width:100%;padding:9px;border:0;border-radius:5px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:6px}
+button:hover{background:#1749cc}
+#err{display:none;background:var(--errbg);color:var(--err);border:1px solid #fecdca;border-radius:6px;padding:10px 12px;margin-bottom:14px;white-space:pre-wrap;font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-bottom:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card .k{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.card .v{font-size:19px;font-weight:600;margin-top:2px}
+.card.hi{border-color:var(--accent);background:var(--accent-soft)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:1100px){.cols{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th{color:var(--mute);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em;position:sticky;top:0;background:var(--panel)}
+.scroll{max-height:340px;overflow:auto}
+tr.dead td{color:#9aa3af}
+.pill{font-size:11px;padding:1px 6px;border-radius:9px;background:var(--accent-soft);color:var(--accent)}
+.pill.off{background:#eef0f3;color:var(--mute)}
+svg text{font:11px system-ui,sans-serif;fill:var(--mute)}
+</style>
+</head>
+<body>
+<header><h1>Bond Analytics</h1><span>fixed-rate bond pricing engine</span></header>
+<main>
+<form class="panel" id="form" autocomplete="off">
+  <h2>Term sheet</h2>
+  <label>Bond ID<input id="bond_id" value="IN-GSEC-7.26-2033"></label>
+  <div class="row">
+    <label>Issue date<input id="issue" type="date" value="2023-02-06"></label>
+    <label>Maturity date<input id="maturity" type="date" value="2033-02-06"></label>
+  </div>
+  <div class="row">
+    <label>Coupon %<input id="coupon" type="number" step="any" value="7.26"></label>
+    <label>Preset<select id="preset"><option value="">(none)</option></select></label>
+  </div>
+  <div class="row">
+    <label>Frequency<select id="freq"><option value="">(preset)</option><option>0</option><option>1</option><option>2</option><option>4</option><option>12</option></select></label>
+    <label>Day count<select id="dc"><option value="">(preset)</option></select></label>
+  </div>
+  <div class="row">
+    <label>Calendar<select id="cal"><option>WEEKENDS</option></select></label>
+    <label>First coupon (opt.)<input id="first" type="date"></label>
+  </div>
+  <label class="check"><input id="eom" type="checkbox"> End-of-month rule</label>
+  <h2 style="margin-top:14px">Pricing</h2>
+  <label>Settlement date<input id="settle" type="date" value="2024-06-03"></label>
+  <div class="modes">
+    <label><input type="radio" name="mode" value="ytm" checked> Yield %</label>
+    <label><input type="radio" name="mode" value="clean"> Clean</label>
+    <label><input type="radio" name="mode" value="dirty"> Dirty</label>
+  </div>
+  <label>Value<input id="value" type="number" step="any" value="6.85"></label>
+  <button type="submit">Calculate</button>
+</form>
+
+<section>
+  <div id="err"></div>
+  <div class="cards" id="cards"></div>
+  <div class="cols">
+    <div class="panel"><h2>Price / yield</h2><div id="chart"></div></div>
+    <div class="panel"><h2>Cash flows</h2><div class="scroll"><table id="cf"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Live</th></tr></thead><tbody></tbody></table></div></div>
+  </div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 4) => x == null ? "-" : Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+let conv = null;
+
+async function post(url, body) {
+  const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(errText(j) || ("HTTP " + r.status));
+  return j;
+}
+function errText(j) {
+  const d = j.detail;
+  if (typeof d === "string") return d;
+  if (Array.isArray(d)) return d.map(e => (e.loc || []).slice(1).join(".") + ": " + e.msg).join("\n");
+  return "";
+}
+function showErr(m) { const e = $("err"); e.textContent = m; e.style.display = m ? "block" : "none"; }
+
+function termSheet() {
+  const ts = {bond_id: $("bond_id").value, issue_date: $("issue").value, maturity_date: $("maturity").value,
+    coupon_rate: parseFloat($("coupon").value) / 100, calendar: $("cal").value, end_of_month: $("eom").checked};
+  if ($("preset").value) ts.preset = $("preset").value;
+  if ($("freq").value !== "") ts.frequency = parseInt($("freq").value);
+  if ($("dc").value) ts.day_count = $("dc").value;
+  if ($("first").value) ts.first_coupon_date = $("first").value;
+  return ts;
+}
+function priceInput() {
+  const mode = document.querySelector("input[name=mode]:checked").value;
+  const v = parseFloat($("value").value);
+  return {[mode]: mode === "ytm" ? v / 100 : v};
+}
+const settle = () => $("settle").value || null;
+
+function card(k, v, hi) { return `<div class="card${hi ? " hi" : ""}"><div class="k">${k}</div><div class="v">${v}</div></div>`; }
+
+async function run() {
+  showErr("");
+  try {
+    const ts = termSheet(), sd = settle();
+    const a = await post("/v1/analytics", {term_sheet: ts, settlement_date: sd, ...priceInput()});
+    $("cards").innerHTML =
+      card("Clean", fmt(a.clean_price), 1) + card("Dirty", fmt(a.dirty_price)) + card("Accrued", fmt(a.accrued)) +
+      card("YTM %", fmt(a.ytm * 100, 4), 1) + card("Mod. duration", fmt(a.modified_duration)) +
+      card("Macaulay", fmt(a.macaulay_duration)) + card("Convexity", fmt(a.convexity)) +
+      card("DV01", fmt(a.dv01, 5)) + card("Elasticity", fmt(a.yield_elasticity));
+    const [cfs] = await Promise.all([post("/v1/cashflows", {term_sheet: ts, settlement_date: a.settlement}), drawCurve(ts, a)]);
+    $("cf").tBodies[0].innerHTML = cfs.map(c =>
+      `<tr class="${c.live ? "" : "dead"}"><td>${c.pay_date}</td><td>${c.type}</td><td>${fmt(c.amount, 4)}</td><td><span class="pill${c.live ? "" : " off"}">${c.live ? "live" : "paid"}</span></td></tr>`).join("");
+  } catch (e) {
+    showErr(e.message);
+    $("cards").innerHTML = ""; $("chart").innerHTML = ""; $("cf").tBodies[0].innerHTML = "";
+  }
+}
+
+async function drawCurve(ts, a) {
+  const y0 = a.ytm, pts = [];
+  const ys = Array.from({length: 25}, (_, i) => y0 - 0.03 + 0.06 * i / 24);
+  const res = await Promise.all(ys.map(y => post("/v1/analytics", {term_sheet: ts, settlement_date: a.settlement, ytm: y}).catch(() => null)));
+  ys.forEach((y, i) => { if (res[i]) pts.push([y * 100, res[i].clean_price]); });
+  if (pts.length < 2) { $("chart").innerHTML = ""; return; }
+  const W = 460, H = 280, L = 48, R = 12, T = 12, B = 32;
+  const xs = pts.map(p => p[0]), ps = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), p0 = Math.min(...ps), p1 = Math.max(...ps);
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = p => T + (1 - (p - p0) / (p1 - p0)) * (H - T - B);
+  const line = pts.map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" ");
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const p = p0 + (p1 - p0) * i / 4, x = x0 + (x1 - x0) * i / 4;
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="#e5e8ec"/><text x="${L - 6}" y="${Y(p) + 4}" text-anchor="end">${p.toFixed(1)}</text>`;
+    g += `<text x="${X(x)}" y="${H - 12}" text-anchor="middle">${x.toFixed(2)}%</text>`;
+  }
+  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Clean price versus yield">${g}
+    <polyline points="${line}" fill="none" stroke="#1f5eff" stroke-width="2"/>
+    <circle cx="${X(y0 * 100)}" cy="${Y(a.clean_price)}" r="5" fill="#1f5eff" stroke="#fff" stroke-width="2"/>
+    <text x="${X(y0 * 100) + 8}" y="${Y(a.clean_price) - 8}" style="fill:#1c2430">${fmt(a.clean_price, 3)} @ ${fmt(y0 * 100, 3)}%</text></svg>`;
+}
+
+async function init() {
+  try {
+    conv = await (await fetch("/v1/conventions")).json();
+    for (const p of Object.keys(conv.presets)) $("preset").add(new Option(p, p));
+    for (const d of conv.day_counts) $("dc").add(new Option(d, d));
+    $("cal").innerHTML = "";
+    for (const c of conv.calendars) $("cal").add(new Option(c, c));
+    $("cal").value = "WEEKENDS";
+    $("preset").value = "IN_GSEC";
+  } catch (e) { showErr("Could not load conventions: " + e.message); }
+  $("form").addEventListener("submit", ev => { ev.preventDefault(); run(); });
+  run();
+}
+init();
+</script>
+</body>
+</html>
