@@ -1,0 +1,173 @@
+"""Term sheet model and cash-flow generation.
+
+A :class:`Bond` is an immutable, validated term sheet. :func:`build_cashflows`
+turns it into a deterministic list of :class:`CashFlow` objects (coupons and
+redemptions). Cash flows are computed once per bond and cached; pricing at any
+settlement date / yield reuses them.
+
+Supported term-sheet features
+-----------------------------
+* fixed coupons with any frequency (annual .. monthly) or zero-coupon
+* any registered day count / calendar / business-day convention
+* short or long first coupon (``first_coupon_date``), irregular last coupon
+* end-of-month roll rule
+* step-up / step-down coupon schedules
+* amortising (sinking-fund) principal repayment on coupon dates
+* redemption premium/discount (``redemption`` as % of outstanding face)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from functools import lru_cache
+from typing import Optional
+
+from .calendar import BusinessDayConvention, Calendar, get_calendar
+from .daycount import DayCount, year_fraction
+from .schedule import Schedule, generate_schedule
+
+_VALID_FREQ = (0, 1, 2, 4, 12)
+
+
+@dataclass(frozen=True)
+class Bond:
+    bond_id: str
+    issue_date: date
+    maturity_date: date
+    coupon_rate: float                     # annual, decimal (0.0725 = 7.25 %)
+    frequency: int = 2                     # coupons per year; 0 = zero coupon
+    day_count: DayCount = DayCount.ACT_ACT_ICMA
+    calendar: str = "WEEKENDS"
+    accrual_convention: BusinessDayConvention = BusinessDayConvention.UNADJUSTED
+    payment_convention: BusinessDayConvention = BusinessDayConvention.FOLLOWING
+    end_of_month: bool = False
+    first_coupon_date: Optional[date] = None
+    settlement_days: int = 1
+    face: float = 100.0
+    redemption: float = 100.0              # % of outstanding face repaid at maturity
+    yield_frequency: Optional[int] = None  # compounding for YTM; default = coupon freq (1 for zeros)
+    # ((effective_from, annual_rate), ...) sorted; overrides coupon_rate from that date on
+    step_coupons: tuple[tuple[date, float], ...] = field(default=())
+    # ((date, % of original face repaid), ...); dates must be coupon dates
+    amortization: tuple[tuple[date, float], ...] = field(default=())
+
+    def __post_init__(self) -> None:
+        if self.frequency not in _VALID_FREQ:
+            raise ValueError(f"{self.bond_id}: frequency must be one of {_VALID_FREQ}")
+        if self.maturity_date <= self.issue_date:
+            raise ValueError(f"{self.bond_id}: maturity must be after issue date")
+        if not (-0.5 < self.coupon_rate < 1.0):
+            raise ValueError(f"{self.bond_id}: coupon_rate {self.coupon_rate} outside (-50%, 100%)")
+        if self.face <= 0 or self.redemption <= 0:
+            raise ValueError(f"{self.bond_id}: face and redemption must be positive")
+        if self.settlement_days < 0:
+            raise ValueError(f"{self.bond_id}: settlement_days must be >= 0")
+        if self.frequency == 0 and (self.step_coupons or self.amortization):
+            raise ValueError(f"{self.bond_id}: zero-coupon bonds cannot step or amortise")
+        total_amort = sum(p for _, p in self.amortization)
+        if total_amort >= 100.0 + 1e-9:
+            raise ValueError(f"{self.bond_id}: amortisation must repay < 100% before maturity")
+        if self.yield_frequency is not None and self.yield_frequency not in (1, 2, 4, 12):
+            raise ValueError(f"{self.bond_id}: yield_frequency must be 1, 2, 4 or 12")
+
+    @property
+    def cal(self) -> Calendar:
+        return get_calendar(self.calendar)
+
+    @property
+    def tenor_months(self) -> int:
+        return 12 // self.frequency if self.frequency else 0
+
+    @property
+    def compounding(self) -> int:
+        if self.yield_frequency:
+            return self.yield_frequency
+        return self.frequency or 1
+
+    def settlement_date(self, trade_date: date) -> date:
+        d = self.cal.advance_business_days(trade_date, self.settlement_days)
+        return max(d, self.issue_date)
+
+    def coupon_rate_at(self, d: date) -> float:
+        rate = self.coupon_rate
+        for start, r in self.step_coupons:
+            if d >= start:
+                rate = r
+        return rate
+
+
+@dataclass(frozen=True, slots=True)
+class CashFlow:
+    pay_date: date
+    amount: float                     # currency amount for the bond's face
+    is_coupon: bool
+    nominal: float = 0.0              # outstanding face during the accrual period
+    rate: float = 0.0
+    accrual_start: Optional[date] = None
+    accrual_end: Optional[date] = None
+    ref_start: Optional[date] = None
+    ref_end: Optional[date] = None
+
+
+@dataclass(frozen=True)
+class CashFlowSet:
+    bond: Bond
+    schedule: Optional[Schedule]
+    flows: tuple[CashFlow, ...]
+
+    def notional_at(self, d: date) -> float:
+        """Outstanding face at settlement ``d`` (after redemptions paid on or before d)."""
+        out = self.bond.face
+        for cf in self.flows[:-1]:          # last flow is the final redemption
+            if not cf.is_coupon and cf.pay_date <= d:
+                out -= cf.amount
+        return out
+
+
+@lru_cache(maxsize=65536)
+def build_cashflows(bond: Bond) -> CashFlowSet:
+    cal = bond.cal
+    pay = lambda d: cal.adjust(d, bond.payment_convention)  # noqa: E731
+
+    if bond.frequency == 0:
+        maturity_pay = pay(bond.maturity_date)
+        redemption = CashFlow(maturity_pay, bond.face * bond.redemption / 100.0, False)
+        return CashFlowSet(bond, None, (redemption,))
+
+    sched = generate_schedule(
+        bond.issue_date, bond.maturity_date, bond.tenor_months, cal,
+        bond.accrual_convention, bond.accrual_convention, bond.end_of_month,
+        bond.first_coupon_date,
+    )
+    amort = {d: pct for d, pct in bond.amortization}
+    valid_dates = set(sched.dates[1:-1])
+    for d in amort:
+        if d not in valid_dates:
+            raise ValueError(f"{bond.bond_id}: amortisation date {d} is not an interim coupon date")
+
+    dates = sched.dates
+    n = len(dates) - 1
+    flows: list[CashFlow] = []
+    outstanding = bond.face
+    for i in range(n):
+        start, end = dates[i], dates[i + 1]
+        if i == 0 and not sched.is_regular[0]:
+            rs = cal.advance_months(end, -bond.tenor_months, bond.accrual_convention, bond.end_of_month)
+            re = end
+        elif i == n - 1 and n > 1 and not sched.is_regular[i]:
+            rs = start
+            re = cal.advance_months(start, bond.tenor_months, bond.accrual_convention,
+                                    bond.end_of_month)
+        else:
+            rs, re = start, end
+        rate = bond.coupon_rate_at(start)
+        amount = outstanding * rate * year_fraction(bond.day_count, start, end, rs, re)
+        flows.append(CashFlow(pay(end), amount, True, outstanding, rate, start, end, rs, re))
+        if end in amort:
+            principal = bond.face * amort[end] / 100.0
+            flows.append(CashFlow(pay(end), principal, False))
+            outstanding -= principal
+
+    flows.append(CashFlow(pay(dates[-1]), outstanding * bond.redemption / 100.0, False))
+    return CashFlowSet(bond, sched, tuple(flows))
