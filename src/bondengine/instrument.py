@@ -79,8 +79,8 @@ class Bond:
             raise ValueError(f"{self.bond_id}: face and redemption must be positive")
         if not 0 <= self.ex_coupon_days <= 60:
             raise ValueError(f"{self.bond_id}: ex_coupon_days must be in [0, 60]")
-        if self.settlement_days < 0:
-            raise ValueError(f"{self.bond_id}: settlement_days must be >= 0")
+        if not 0 <= self.settlement_days <= 30:
+            raise ValueError(f"{self.bond_id}: settlement_days must be in [0, 30]")
         if self.frequency == 0 and (self.step_coupons or self.amortization):
             raise ValueError(f"{self.bond_id}: zero-coupon bonds cannot step or amortise")
         for d, px in self.call_schedule:

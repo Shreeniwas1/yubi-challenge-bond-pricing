@@ -102,7 +102,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
     rc = 0
     if not args.skip_tests:
-        print("\n[3] invariant + QuantLib-parity test suite")
+        print("\n[4] invariant, stress + QuantLib-parity test suite")
         env = dict(os.environ, HYPOTHESIS_PROFILE=os.environ.get("HYPOTHESIS_PROFILE", "demo"))
         t = time.perf_counter()
         proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:warnings",

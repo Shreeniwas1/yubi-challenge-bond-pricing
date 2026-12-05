@@ -28,6 +28,13 @@ async def _value_error(_request, exc: ValueError) -> JSONResponse:  # includes P
     return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
+@app.exception_handler(ArithmeticError)
+async def _arithmetic_error(_request, exc: ArithmeticError) -> JSONResponse:
+    # Defence in depth: dates/yields pushed beyond representable ranges by
+    # extreme inputs are a client error, never a 500.
+    return JSONResponse({"detail": f"input out of range: {exc}"}, status_code=422)
+
+
 class AnalyticsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     term_sheet: TermSheet
