@@ -17,7 +17,7 @@ make run
 docker build -t bondengine . && docker run --rm bondengine
 ```
 
-The run builds the image, prices the sample book (2,016 term sheets, 2,700+ quotes including deliberately bad rows), runs the benchmarks and runs the full test suite inside the container. On a laptop it takes about 2.5 minutes from a cold Docker cache, or about 25 seconds once the image is built. The results are written to `out/results.csv` inside the container. Mount a volume to keep them: `docker run --rm -v "$PWD/out:/app/out" bondengine`.
+The run builds the image, prices the sample book (2,016 term sheets, 2,700+ quotes including deliberately bad rows), runs the benchmarks and runs the full test suite inside the container. A fresh clone with no Docker build cache took about 2 minutes on a laptop; once the image is built, a run takes about 25 seconds. The results are written to `out/results.csv` inside the container. Mount a volume to keep them: `docker run --rm -v "$PWD/out:/app/out" bondengine`.
 
 | Task | Command |
 |---|---|
@@ -80,7 +80,7 @@ term sheet (JSON/CSV) ──► models.TermSheet (pydantic validation, presets)
 | `api.py`, `static/` | REST endpoints (`/v1/analytics`, `/v1/cashflows`, `/v1/batch`, `/v1/conventions`) and a single-page UI |
 | `sample.py` | Deterministic synthetic book covering every convention, plus adversarial rows |
 
-## Tests (`tests/`, 87 tests, about 20 s)
+## Tests (`tests/`, 91 tests, about 20 s)
 
 - **`test_parity_quantlib.py`**: Hypothesis generates random bonds across every day count, frequency, calendar, business-day convention, end-of-month rule and stub type. For each one it checks the coupon schedule, clean, dirty and accrued, duration, convexity and yield against QuantLib 1.38.
 - **`test_invariants.py`**: properties that need no oracle:

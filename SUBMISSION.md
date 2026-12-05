@@ -20,7 +20,7 @@ From a term sheet and a quote (clean or dirty price, yield, or Z-spread), produc
 - "Price elasticity" means price sensitivity to yield: duration, convexity, and elasticity = −D_mod·y. A demand model would need volume data.
 
 ## 3. User Interface
-`make serve` opens a form for a term sheet. It shows the analytics, the cash-flow table and a price-yield curve of ±300bp around the current yield.
+`make serve` opens a form for a term sheet. It shows analytics, cash flows and a price-yield curve.
 
 ## 4. System Architecture & Technical Approach
 **Formulation.** P(y) = 100/N · Σ CFₖ(1+y/f)^(−f·tₖ). Each tₖ is built up period by period using the bond's day count and that coupon's reference period (ICMA uses notional periods for stubs). For regular coupons this equals the street formula Σ CF/(1+y/f)^(k+w).
@@ -32,7 +32,7 @@ From a term sheet and a quote (clean or dirty price, yield, or Z-spread), produc
 **Batch layout.** Live flows are packed into flat CSR arrays, so work is proportional to the actual number of flows; padding would charge every row for the longest bond. Each iteration uses one `log1p` per bond and one `exp` per flow, sums with `np.bincount`, and drops rows that have converged. LRU caches keyed by the immutable `Bond` hold schedules and flows.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-**Guarantees, enforced by 87 tests:**
+**Guarantees, enforced by 91 tests:**
 - Matches QuantLib to about 1e-12 on around 3,500 random bonds per run, across all day counts, frequencies, calendars, business-day conventions, EOM rules and stubs.
 - clean + accrued = dirty; price strictly decreasing and convex in yield; yield→price round trip to 1e-12.
 - A par bond is at par on coupon dates; zero-coupon duration equals maturity; pull to par.
@@ -42,24 +42,24 @@ From a term sheet and a quote (clean or dirty price, yield, or Z-spread), produc
 - leap-day and month-end maturities; settlement on a coupon date
 - holiday-adjusted payments, step-ups, amortisation
 - NaN or negative prices, matured bonds, settlement before issue
-- zero-day 30/360 accruals
+- zero-day 30/360 accruals; stubs paid past their reference period (QuantLib rejects these)
 
 ## 6. Empirical Benchmarks
 Measured in Docker (python 3.12.11, numpy 2.2.6, x86_64, single thread) on 3,000 synthetic bonds:
 
 | Metric | Result |
 |---|---|
-| Vectorised repricing | 2.39M prices/s (26× scalar) |
-| Vectorised yield solve | 207k yields/s, max error 1.9e-15, all converged |
-| Single bond, warm (price→yield + risk) | p50 43 µs, p99 394 µs |
-| Single bond, cold (including schedule build) | p50 177 µs, p99 1.6 ms |
-| 2,700-quote book end to end | about 0.8 s |
+| Vectorised repricing | 2.27M prices/s (28× scalar) |
+| Vectorised yield solve | 204k yields/s, max error 1.9e-15, all converged |
+| Single bond, warm (price→yield + risk) | p50 28 µs, p99 218 µs |
+| Single bond, cold (including schedule build) | p50 148 µs, p99 1.3 ms |
+| 2,700-quote book, end to end | 0.64 s |
 
 Reproduce with `bondengine bench`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 - Caches trade memory (about 24 B per flow) for speed; Python/NumPy trades peak speed for auditability.
-- **Bottleneck at 10×:** building schedules and cash flows in pure Python is about 60% of batch time.
+- **Bottleneck at 10×:** building schedules and cash flows in pure Python is about 80% of batch time.
 - **Remedies:**
   - persist packed flows per bond, invalidated only when the term sheet changes
   - port schedule generation and day counts to Rust/Numba
