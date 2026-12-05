@@ -21,12 +21,12 @@ re-solved by the scalar safeguarded solver.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 import numpy as np
 
-from .calendar import Calendar, WEEKENDS_ONLY, register_calendar
+from .calendar import WEEKENDS_ONLY, Calendar, register_calendar
 from .curve import ZeroCurve, dirty_from_spread, z_spread
 from .instrument import Bond
 from .models import MarketData, QuoteType, TermSheet
@@ -61,7 +61,7 @@ class PackedFlows:
         return self.freq.shape[0]
 
     @classmethod
-    def pack(cls, flows: list[LiveFlows]) -> "PackedFlows":
+    def pack(cls, flows: list[LiveFlows]) -> PackedFlows:
         counts = np.fromiter((len(lf.amounts) for lf in flows), dtype=np.int64, count=len(flows))
         offsets = np.zeros(len(flows) + 1, dtype=np.int64)
         np.cumsum(counts, out=offsets[1:])
@@ -75,7 +75,7 @@ class PackedFlows:
         acc = np.array([lf.accrued_amount * lf.scale for lf in flows])
         return cls(amounts, times, row, offsets, freq, scale, acc)
 
-    def take(self, idx: np.ndarray) -> "PackedFlows":
+    def take(self, idx: np.ndarray) -> PackedFlows:
         idx = np.asarray(idx, dtype=np.int64)
         starts = self.offsets[idx]
         counts = self.offsets[idx + 1] - starts
@@ -239,7 +239,7 @@ def parse_term_sheets(raw: Iterable[dict]) -> tuple[dict[str, Bond], list[dict]]
             if bond.bond_id in bonds:
                 raise ValueError(f"duplicate bond_id {bond.bond_id!r}")
             bonds[bond.bond_id] = bond
-        except Exception as exc:  # noqa: BLE001 - every bad row is reported, never fatal
+        except Exception as exc:
             errors.append({"bond_id": bid, "stage": "term_sheet", "error": _msg(exc)})
     return bonds, errors
 
@@ -285,7 +285,7 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
             if target is not None and not (target > 0 and np.isfinite(target)):
                 raise PricingError(f"implied dirty price {target} is not positive")
             jobs.append((q, bond, lf, curve, target, ytm))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append({"bond_id": q.bond_id, "stage": "quote", "error": _msg(exc)})
     t1 = time.perf_counter()
 

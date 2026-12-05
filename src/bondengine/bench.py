@@ -19,7 +19,7 @@ import os
 import platform
 import statistics
 import time
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 
@@ -133,7 +133,7 @@ def run_bench(n_bonds: int = 3000, scenarios: int = 100, seed: int = 11, n_trial
         idx = np.arange(min(size, n))
         sp = packed.take(idx)
         tg = targets[idx]
-        t = trials(lambda: sp.price_and_derivs(solve_yields(sp, tg)[0]), 5)
+        t = trials(lambda sp=sp, tg=tg: sp.price_and_derivs(solve_yields(sp, tg)[0]), 5)
         scale.append({"batch": int(idx.size), "us_per_bond": t["mean_s"] / idx.size * 1e6,
                       "cv": t["cv"]})
     rep["scaling"] = scale

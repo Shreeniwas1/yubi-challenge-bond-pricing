@@ -1,6 +1,6 @@
 IMAGE ?= bondengine:latest
 
-.PHONY: run build test serve bench local-test
+.PHONY: run build test serve bench local-test lint cov
 
 run: build            ## build + run end-to-end demo on sample data
 	docker run --rm $(IMAGE)
@@ -19,3 +19,9 @@ bench: build
 
 local-test:
 	uv run pytest
+
+lint:
+	uv run ruff check src tests
+
+cov:
+	uv run pytest --cov --cov-report=term-missing

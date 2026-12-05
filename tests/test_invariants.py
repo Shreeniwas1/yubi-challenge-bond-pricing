@@ -1,6 +1,7 @@
 """Core financial invariants, checked on randomly generated bonds (no oracle needed)."""
 from __future__ import annotations
 
+import itertools
 import math
 from datetime import date, timedelta
 
@@ -14,8 +15,15 @@ from bondengine.daycount import DayCount, year_fraction
 from bondengine.engine import PackedFlows, parse_term_sheets, price_batch, solve_yields
 from bondengine.instrument import Bond, build_cashflows
 from bondengine.models import MarketData
-from bondengine.pricing import (PricingError, accrued_interest, analytics, clean_price,
-                                dirty_price, live_flows, yield_from_clean)
+from bondengine.pricing import (
+    PricingError,
+    accrued_interest,
+    analytics,
+    clean_price,
+    dirty_price,
+    live_flows,
+    yield_from_clean,
+)
 from strategies import bond_and_settlement, bullet_bonds, yields
 
 S = settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -83,7 +91,7 @@ def test_accrued_bounded_by_current_coupon(bs):
 def test_schedule_structure(bond):
     cfs = build_cashflows(bond)
     d = cfs.schedule.dates
-    assert all(a < b for a, b in zip(d, d[1:])), "schedule dates strictly increasing"
+    assert all(a < b for a, b in itertools.pairwise(d)), "schedule dates strictly increasing"
     assert len(cfs.schedule.is_regular) == len(d) - 1
     assert cfs.flows[-1].is_coupon is False
     pays = [cf.pay_date for cf in cfs.flows]
@@ -242,7 +250,7 @@ def test_batch_is_order_independent_and_isolates_bad_rows():
                {"bond_id": "B1", "type": "clean", "value": -3}]
     r1 = price_batch(*_batch(quotes))
     r2 = price_batch(*_batch(list(reversed(quotes))))
-    key = lambda rows: sorted(rows, key=lambda r: r["bond_id"])  # noqa: E731
+    key = lambda rows: sorted(rows, key=lambda r: r["bond_id"])
     assert key(r1.rows) == key(r2.rows)
     assert len(r1.rows) == 5 and len(r1.errors) == 2
 

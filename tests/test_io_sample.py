@@ -4,7 +4,6 @@ import pytest
 
 from bondengine.engine import parse_term_sheets, price_batch
 from bondengine.io import load_market, load_term_sheets, write_results
-from bondengine.models import MarketData
 from bondengine.sample import generate, write_sample
 
 DATA = Path(__file__).resolve().parent.parent / "data"

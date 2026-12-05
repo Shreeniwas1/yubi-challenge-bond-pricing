@@ -10,13 +10,13 @@ results can be verified to machine precision against an independent library.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from enum import Enum
-from typing import Callable, Optional
 
 from .calendar import add_months, days_in_month, is_leap
 
-YearFraction = Callable[[date, date, Optional[date], Optional[date]], float]
+YearFraction = Callable[[date, date, date | None, date | None], float]
 
 
 class DayCount(str, Enum):
@@ -29,7 +29,7 @@ class DayCount(str, Enum):
     THIRTY_E_360 = "30E/360"            # Eurobond basis (ISDA 4.16(g))
 
     @classmethod
-    def parse(cls, value: "str | DayCount") -> "DayCount":
+    def parse(cls, value: str | DayCount) -> DayCount:
         if isinstance(value, DayCount):
             return value
         key = value.strip().upper().replace(" ", "")
@@ -87,8 +87,8 @@ def act_act_isda(d1: date, d2: date, _rs=None, _re=None) -> float:
     return s
 
 
-def act_act_icma(d1: date, d2: date, ref_start: Optional[date] = None,
-                 ref_end: Optional[date] = None) -> float:
+def act_act_icma(d1: date, d2: date, ref_start: date | None = None,
+                 ref_end: date | None = None) -> float:
     """ACT/ACT ICMA (ISMA-251) with notional reference periods for stubs."""
     if d1 == d2:
         return 0.0
@@ -188,7 +188,7 @@ _IMPL: dict[DayCount, YearFraction] = {
 
 
 def year_fraction(dc: DayCount, d1: date, d2: date,
-                  ref_start: Optional[date] = None, ref_end: Optional[date] = None) -> float:
+                  ref_start: date | None = None, ref_end: date | None = None) -> float:
     return _IMPL[dc](d1, d2, ref_start, ref_end)
 
 

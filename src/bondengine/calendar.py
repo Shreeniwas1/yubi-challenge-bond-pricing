@@ -7,10 +7,10 @@ All dates are ``datetime.date``. The adjustment rules follow ISDA definitions
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
-from typing import Iterable
 
 ONE_DAY = timedelta(days=1)
 
@@ -121,7 +121,7 @@ class Calendar:
     def business_end_of_month(self, d: date) -> date:
         return self.adjust(end_of_month(d), BusinessDayConvention.PRECEDING)
 
-    def with_holidays(self, extra: Iterable[date], name: str | None = None) -> "Calendar":
+    def with_holidays(self, extra: Iterable[date], name: str | None = None) -> Calendar:
         return Calendar(name or self.name, self.weekend, self.holidays | frozenset(extra))
 
 

@@ -94,8 +94,8 @@ def _bond_tables(bond: Bond) -> tuple[tuple[date, ...], tuple[float, ...]]:
     """
     flows = build_cashflows(bond).flows
     pays = tuple(cf.pay_date for cf in flows)
-    steps = (0.0,) + tuple(
-        _stepwise_time(bond, flows[k], None, pays[k - 1]) for k in range(1, len(flows)))
+    steps = (0.0, *(_stepwise_time(bond, flows[k], None, pays[k - 1])
+                    for k in range(1, len(flows))))
     return pays, steps
 
 

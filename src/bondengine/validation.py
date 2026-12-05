@@ -8,6 +8,7 @@ month rule, stub type and ex-coupon setting.
 
 from __future__ import annotations
 
+import contextlib
 import random
 import time
 from datetime import date, timedelta
@@ -56,7 +57,7 @@ def _summ(x: list[float]) -> dict:
 
 
 def accuracy_report(n: int = 2000, seed: int = 2024) -> dict:
-    from .reference import ql_analytics, ql_yield   # dev dependency, imported lazily
+    from .reference import ql_analytics, ql_yield  # dev dependency, imported lazily
 
     rng = random.Random(seed)
     err = {"clean_rel": [], "accrued_abs": [], "mod_duration_rel": [], "convexity_rel": [],
@@ -76,18 +77,17 @@ def accuracy_report(n: int = 2000, seed: int = 2024) -> dict:
         err["mod_duration_rel"].append((ours.modified_duration - ref["mod"]) / max(1.0, abs(ref["mod"])))
         err["convexity_rel"].append((ours.convexity - ref["convexity"]) / max(1.0, abs(ref["convexity"])))
         if ours.dv01 > 1e-5:
-            try:
+            with contextlib.suppress(RuntimeError):
                 err["yield_abs"].append(yield_from_clean(bond, settle, ours.clean_price)
                                         - ql_yield(bond, settle, ours.clean_price))
-            except RuntimeError:
-                pass
     return {"bonds": n, "compared": n - skipped, "skipped_oracle_rejects": skipped, "seed": seed,
             "seconds": time.perf_counter() - t0, "errors": {k: _summ(v) for k, v in err.items()}}
 
 
 def print_accuracy(r: dict) -> None:
     print(f"    {r['compared']} random bonds compared with QuantLib "
-          f"({r["skipped_oracle_rejects"]} skipped where QuantLib itself rejects the stub), {r['seconds']:.1f} s")
+          f"({r['skipped_oracle_rejects']} skipped where QuantLib itself rejects the stub), "
+          f"{r['seconds']:.1f} s")
     print(f"    {'metric':<18}{'max |err|':>12}{'p99':>12}{'median':>12}")
     for k, v in r["errors"].items():
         print(f"    {k:<18}{v['max']:>12.1e}{v['p99']:>12.1e}{v['median']:>12.1e}")

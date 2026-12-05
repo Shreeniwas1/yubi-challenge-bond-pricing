@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import date
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -53,22 +52,22 @@ class TermSheet(BaseModel):
     maturity_date: date
     coupon_rate: float = Field(allow_inf_nan=False,
                                description="annual coupon, decimal (0.0725 = 7.25%)")
-    preset: Optional[str] = None
-    frequency: Optional[int] = None
-    day_count: Optional[DayCount] = None
+    preset: str | None = None
+    frequency: int | None = None
+    day_count: DayCount | None = None
     calendar: str = "WEEKENDS"
     accrual_convention: BusinessDayConvention = BusinessDayConvention.UNADJUSTED
     payment_convention: BusinessDayConvention = BusinessDayConvention.FOLLOWING
     end_of_month: bool = False
-    first_coupon_date: Optional[date] = None
-    settlement_days: Optional[int] = None
+    first_coupon_date: date | None = None
+    settlement_days: int | None = None
     face: float = Field(100.0, allow_inf_nan=False)
     redemption: float = Field(100.0, allow_inf_nan=False)
-    yield_frequency: Optional[int] = None
+    yield_frequency: int | None = None
     step_coupons: list[StepCoupon] = Field(default_factory=list)
     amortization: list[Amortization] = Field(default_factory=list)
-    ex_coupon_days: Optional[int] = None
-    ex_coupon_business: Optional[bool] = None
+    ex_coupon_days: int | None = None
+    ex_coupon_business: bool | None = None
 
     @field_validator("day_count", mode="before")
     @classmethod
@@ -87,7 +86,7 @@ class TermSheet(BaseModel):
         return None if v == "" else v
 
     @model_validator(mode="after")
-    def _apply_preset(self) -> "TermSheet":
+    def _apply_preset(self) -> TermSheet:
         if self.preset:
             key = self.preset.upper()
             if key not in PRESETS:
@@ -143,8 +142,8 @@ class Quote(BaseModel):
     bond_id: str
     type: QuoteType
     value: float = Field(allow_inf_nan=False)
-    curve: Optional[str] = None  # required for z_spread; optional otherwise (adds z-spread output)
-    settlement_date: Optional[date] = None
+    curve: str | None = None  # required for z_spread; optional otherwise (adds z-spread output)
+    settlement_date: date | None = None
 
 
 class CurvePoint(BaseModel):

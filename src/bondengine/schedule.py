@@ -11,10 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional
 
-from .calendar import (BusinessDayConvention, Calendar, add_months,
-                       end_of_month, is_end_of_month)
+from .calendar import BusinessDayConvention, Calendar, add_months, end_of_month, is_end_of_month
 
 
 @dataclass(frozen=True)
@@ -44,7 +42,7 @@ def generate_schedule(
     convention: BusinessDayConvention,
     termination_convention: BusinessDayConvention,
     end_of_month: bool = False,
-    first_date: Optional[date] = None,
+    first_date: date | None = None,
 ) -> Schedule:
     if termination <= effective:
         raise ValueError(f"maturity {termination} must be after issue date {effective}")

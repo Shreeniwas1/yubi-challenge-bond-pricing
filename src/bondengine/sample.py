@@ -16,7 +16,7 @@ import random
 from datetime import date, timedelta
 from pathlib import Path
 
-from .calendar import Calendar, WEEKENDS_ONLY, add_months, end_of_month, register_calendar
+from .calendar import WEEKENDS_ONLY, Calendar, add_months, end_of_month, register_calendar
 from .daycount import DayCount
 from .models import PRESETS, TermSheet
 from .pricing import clean_price, dirty_price

@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.16"
+      - name: Install (locked)
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check src tests
+      - name: Tests + coverage
+        run: uv run pytest -q -p no:warnings --cov --cov-report=term --cov-fail-under=85
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: One-command run (build + demo + tests), 3-minute budget
+        run: |
+          start=$(date +%s)
+          docker build -t bondengine .
+          timeout 180 docker run --rm bondengine
+          echo "elapsed: $(( $(date +%s) - start ))s"

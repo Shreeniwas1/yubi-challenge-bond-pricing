@@ -8,10 +8,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import date
 from pathlib import Path
-
-import numpy as np
 
 from . import __version__
 from .bench import print_bench, run_bench
@@ -105,7 +102,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
     rc = 0
     if not args.skip_tests:
-        print(f"\n[3] invariant + QuantLib-parity test suite")
+        print("\n[3] invariant + QuantLib-parity test suite")
         env = dict(os.environ, HYPOTHESIS_PROFILE=os.environ.get("HYPOTHESIS_PROFILE", "demo"))
         t = time.perf_counter()
         proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:warnings",

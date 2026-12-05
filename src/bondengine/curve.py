@@ -24,7 +24,7 @@ class ZeroCurve:
     rates: tuple[float, ...]
 
     @classmethod
-    def from_points(cls, name: str, points: list[tuple[float, float]]) -> "ZeroCurve":
+    def from_points(cls, name: str, points: list[tuple[float, float]]) -> ZeroCurve:
         if not points:
             raise ValueError(f"curve {name!r} has no points")
         pts = sorted(points)

@@ -21,7 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
-from typing import Optional
 
 from .calendar import BusinessDayConvention, Calendar, get_calendar
 from .daycount import DayCount, year_fraction
@@ -42,11 +41,11 @@ class Bond:
     accrual_convention: BusinessDayConvention = BusinessDayConvention.UNADJUSTED
     payment_convention: BusinessDayConvention = BusinessDayConvention.FOLLOWING
     end_of_month: bool = False
-    first_coupon_date: Optional[date] = None
+    first_coupon_date: date | None = None
     settlement_days: int = 1
     face: float = 100.0
     redemption: float = 100.0              # % of outstanding face repaid at maturity
-    yield_frequency: Optional[int] = None  # compounding for YTM; default = coupon freq (1 for zeros)
+    yield_frequency: int | None = None  # compounding for YTM; default = coupon freq (1 for zeros)
     # ((effective_from, annual_rate), ...) sorted; overrides coupon_rate from that date on
     step_coupons: tuple[tuple[date, float], ...] = field(default=())
     # ((date, % of original face repaid), ...); dates must be coupon dates
@@ -123,17 +122,17 @@ class CashFlow:
     is_coupon: bool
     nominal: float = 0.0              # outstanding face during the accrual period
     rate: float = 0.0
-    accrual_start: Optional[date] = None
-    accrual_end: Optional[date] = None
-    ref_start: Optional[date] = None
-    ref_end: Optional[date] = None
-    ex_date: Optional[date] = None    # first settlement date that no longer earns this coupon
+    accrual_start: date | None = None
+    accrual_end: date | None = None
+    ref_start: date | None = None
+    ref_end: date | None = None
+    ex_date: date | None = None    # first settlement date that no longer earns this coupon
 
 
 @dataclass(frozen=True)
 class CashFlowSet:
     bond: Bond
-    schedule: Optional[Schedule]
+    schedule: Schedule | None
     flows: tuple[CashFlow, ...]
 
     def notional_at(self, d: date) -> float:
@@ -145,7 +144,7 @@ class CashFlowSet:
         return out
 
 
-def ex_coupon_date(bond: Bond, pay_date: date) -> Optional[date]:
+def ex_coupon_date(bond: Bond, pay_date: date) -> date | None:
     if bond.ex_coupon_days == 0:
         return None
     if bond.ex_coupon_business:
@@ -156,7 +155,7 @@ def ex_coupon_date(bond: Bond, pay_date: date) -> Optional[date]:
 @lru_cache(maxsize=65536)
 def build_cashflows(bond: Bond) -> CashFlowSet:
     cal = bond.cal
-    pay = lambda d: cal.adjust(d, bond.payment_convention)  # noqa: E731
+    pay = lambda d: cal.adjust(d, bond.payment_convention)
 
     if bond.frequency == 0:
         maturity_pay = pay(bond.maturity_date)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
@@ -32,18 +31,18 @@ async def _value_error(_request, exc: ValueError) -> JSONResponse:  # includes P
 class AnalyticsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     term_sheet: TermSheet
-    settlement_date: Optional[date] = None
-    trade_date: Optional[date] = None
-    ytm: Optional[float] = None
-    clean: Optional[float] = None
-    dirty: Optional[float] = None
+    settlement_date: date | None = None
+    trade_date: date | None = None
+    ytm: float | None = None
+    clean: float | None = None
+    dirty: float | None = None
 
 
 class CashflowsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     term_sheet: TermSheet
-    settlement_date: Optional[date] = None
-    trade_date: Optional[date] = None
+    settlement_date: date | None = None
+    trade_date: date | None = None
 
 
 class BatchRequest(BaseModel):
@@ -80,7 +79,7 @@ def v1_cashflows(req: CashflowsRequest) -> list[dict]:
     out = []
     for cf in flows:
         live = cf.pay_date > settle
-        iso = lambda d: d.isoformat() if d else None  # noqa: E731
+        iso = lambda d: d.isoformat() if d else None
         out.append({
             "pay_date": cf.pay_date.isoformat(),
             "amount": cf.amount,

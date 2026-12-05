@@ -105,7 +105,7 @@ def _round(v: Any) -> Any:
         return round(v, 10)
     if isinstance(v, dict):
         return {k: _round(x) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
+    if isinstance(v, list | tuple):
         return [_round(x) for x in v]
     return v
 
