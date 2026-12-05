@@ -349,3 +349,53 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
     timings["total_ms"] = (time.perf_counter() - t0) * 1e3
     return BatchResult(rows, errors, timings)
 
+
+
+# ----------------------------------------------------------------- multi-core
+
+PARALLEL_MIN_QUOTES = 20_000
+
+
+def _price_shard(args: tuple[dict[str, Bond], MarketData]) -> BatchResult:
+    bonds, market = args
+    return price_batch(bonds, market)
+
+
+def price_batch_parallel(bonds: dict[str, Bond], market: MarketData,
+                         workers: int | None = None) -> BatchResult:
+    """Shard a large batch by bond across processes.
+
+    Schedule and cash-flow construction is pure Python (GIL-bound), so threads
+    would not help; processes do. Quotes are sharded by ``bond_id`` so every
+    bond's cache lives in exactly one worker. Shard results are concatenated in
+    shard order and each shard is internally deterministic, so output does not
+    depend on scheduling. Small batches run in-process: below
+    ``PARALLEL_MIN_QUOTES`` the process start-up cost outweighs the gain.
+    """
+    import multiprocessing as mp
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+
+    workers = workers or os.cpu_count() or 1
+    if workers <= 1 or len(market.quotes) < PARALLEL_MIN_QUOTES:
+        return price_batch(bonds, market)
+    t0 = time.perf_counter()
+    ids = sorted(bonds)
+    shard_of = {bid: i % workers for i, bid in enumerate(ids)}
+    quotes: list[list] = [[] for _ in range(workers)]
+    orphan = []
+    for q in market.quotes:
+        k = shard_of.get(q.bond_id)
+        (orphan if k is None else quotes[k]).append(q)
+    quotes[0].extend(orphan)          # unknown bond ids -> reported as errors by shard 0
+    jobs = []
+    for k in range(workers):
+        shard_bonds = {bid: bonds[bid] for bid in ids if shard_of[bid] == k}
+        jobs.append((shard_bonds, market.model_copy(update={"quotes": quotes[k]})))
+    ctx = mp.get_context("fork") if "fork" in mp.get_all_start_methods() else mp.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as ex:
+        parts = list(ex.map(_price_shard, jobs))
+    rows = [r for part in parts for r in part.rows]
+    errors = [e for part in parts for e in part.errors]
+    return BatchResult(rows, errors, {"total_ms": (time.perf_counter() - t0) * 1e3,
+                                      "workers": float(workers)})

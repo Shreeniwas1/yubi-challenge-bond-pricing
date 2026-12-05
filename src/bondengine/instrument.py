@@ -56,6 +56,11 @@ class Bond:
     ex_coupon_days: int = 0
     ex_coupon_business: bool = False        # count business days (else calendar days)
 
+    def __reduce__(self):
+        # Rebuild through __init__ so the cached hash is recomputed in the
+        # receiving process (str hashing is salted per process).
+        return (Bond, tuple(getattr(self, f) for f in _FIELDS))
+
     def __hash__(self) -> int:
         # Bonds key every cache; hash the 17 fields once instead of on every lookup.
         return self._hash  # type: ignore[attr-defined]
