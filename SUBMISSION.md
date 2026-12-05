@@ -1,6 +1,6 @@
 **Submission Header:** Problem 1 – High-Precision Bond Pricing Engine
-**Candidate Name:** Shreeniwas [SURNAME]
-**Institution & Roll Identifier:** VIT | [ROLL NUMBER]
+**Candidate Name:** Shreeniwas Bondge
+**Institution & Roll Identifier:** VIT-AP University | 23BCE7176
 **GitHub Repository Link:** https://github.com/Shreeniwas1/yubi-challenge-bond-pricing
 **Target Commit Hash:** [FROZEN SHA]
 

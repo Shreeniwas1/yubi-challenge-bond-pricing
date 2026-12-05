@@ -50,7 +50,8 @@ class TermSheet(BaseModel):
     bond_id: str = Field(min_length=1)
     issue_date: date
     maturity_date: date
-    coupon_rate: float = Field(description="annual coupon, decimal (0.0725 = 7.25%)")
+    coupon_rate: float = Field(allow_inf_nan=False,
+                               description="annual coupon, decimal (0.0725 = 7.25%)")
     preset: Optional[str] = None
     frequency: Optional[int] = None
     day_count: Optional[DayCount] = None
@@ -60,8 +61,8 @@ class TermSheet(BaseModel):
     end_of_month: bool = False
     first_coupon_date: Optional[date] = None
     settlement_days: Optional[int] = None
-    face: float = 100.0
-    redemption: float = 100.0
+    face: float = Field(100.0, allow_inf_nan=False)
+    redemption: float = Field(100.0, allow_inf_nan=False)
     yield_frequency: Optional[int] = None
     step_coupons: list[StepCoupon] = Field(default_factory=list)
     amortization: list[Amortization] = Field(default_factory=list)
@@ -132,7 +133,7 @@ class Quote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bond_id: str
     type: QuoteType
-    value: float
+    value: float = Field(allow_inf_nan=False)
     curve: Optional[str] = None  # required for z_spread; optional otherwise (adds z-spread output)
     settlement_date: Optional[date] = None
 
@@ -140,7 +141,8 @@ class Quote(BaseModel):
 class CurvePoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tenor_years: float = Field(gt=0)
-    zero_rate: float = Field(description="continuously compounded zero rate, decimal")
+    zero_rate: float = Field(allow_inf_nan=False,
+                             description="continuously compounded zero rate, decimal")
 
 
 class MarketData(BaseModel):

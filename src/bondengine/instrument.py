@@ -52,7 +52,12 @@ class Bond:
     # ((date, % of original face repaid), ...); dates must be coupon dates
     amortization: tuple[tuple[date, float], ...] = field(default=())
 
+    def __hash__(self) -> int:
+        # Bonds key every cache; hash the 17 fields once instead of on every lookup.
+        return self._hash  # type: ignore[attr-defined]
+
     def __post_init__(self) -> None:
+        object.__setattr__(self, "_hash", hash(tuple(getattr(self, f) for f in _FIELDS)))
         if self.frequency not in _VALID_FREQ:
             raise ValueError(f"{self.bond_id}: frequency must be one of {_VALID_FREQ}")
         if self.maturity_date <= self.issue_date:
@@ -95,6 +100,9 @@ class Bond:
             if d >= start:
                 rate = r
         return rate
+
+
+_FIELDS = tuple(Bond.__dataclass_fields__)
 
 
 @dataclass(frozen=True, slots=True)

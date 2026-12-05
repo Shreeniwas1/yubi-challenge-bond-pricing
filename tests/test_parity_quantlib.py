@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, given, reject, settings
 
 from bondengine.instrument import build_cashflows
 from bondengine.pricing import analytics, yield_from_clean
@@ -20,6 +20,14 @@ from strategies import bond_and_settlement, bullet_bonds, yields
 REL = 1e-10
 SETTINGS = settings(max_examples=1500, deadline=None,
                     suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much])
+
+
+def oracle(fn, *args):
+    """QuantLib rejects a few exotic-but-valid stubs that the engine handles; skip those."""
+    try:
+        return fn(*args)
+    except RuntimeError:
+        reject()
 
 
 def close(a: float, b: float, rel: float = REL) -> bool:
@@ -37,7 +45,7 @@ def test_schedule_matches_quantlib(bond):
 def test_prices_and_risk_match_quantlib(bs, y):
     bond, settle = bs
     ours = analytics(bond, settle, ytm=y)
-    ref = ql_analytics(bond, settle, y)
+    ref = oracle(ql_analytics, bond, settle, y)
     assert close(ours.accrued, ref["accrued"]), (ours.accrued, ref["accrued"])
     assert close(ours.clean_price, ref["clean"]), (ours.clean_price, ref["clean"])
     assert close(ours.dirty_price, ref["dirty"])
@@ -57,7 +65,7 @@ def test_yield_solver_matches_quantlib(bs, y):
     # ... and is unique (so comparable) only when price actually depends on yield;
     # e.g. 30/360 counts 30-Jul -> 31-Jul as zero days, making any yield valid.
     if a.dv01 > 1e-5:
-        ref = ql_yield(bond, settle, a.clean_price)
+        ref = oracle(ql_yield, bond, settle, a.clean_price)
         assert abs(ours - ref) < 1e-9
         assert abs(ours - y) < 1e-9
 
@@ -76,3 +84,19 @@ def test_known_long_first_coupon_eom(dc):
     ref = ql_analytics(bond, settle, 0.0712)
     assert close(ours.accrued, ref["accrued"], 1e-12)
     assert close(ours.clean_price, ref["clean"], 1e-12)
+
+
+def test_stub_paid_after_reference_end_is_handled():
+    """QuantLib raises here; the engine splits the accrual at the reference start."""
+    from datetime import date
+
+    from bondengine.daycount import DayCount, year_fraction
+    from bondengine.instrument import Bond
+
+    yf = year_fraction(DayCount.ACT_ACT_ICMA, date(2000, 12, 31), date(2001, 7, 2),
+                       date(2001, 1, 1), date(2001, 7, 1))
+    assert yf == pytest.approx(0.5 * 1 / 184 + 0.5 + 0.5 * 1 / 184, abs=1e-15)
+    bond = Bond("S", date(2000, 12, 31), date(2002, 1, 1), 0.05, 2, DayCount.ACT_ACT_ICMA,
+                first_coupon_date=date(2001, 7, 1))
+    a = analytics(bond, date(2000, 12, 31), ytm=0.05)
+    assert a.dirty_price > 0 and a.accrued == 0.0

@@ -286,3 +286,28 @@ def test_unadjusted_vs_following_payment_dates():
     assert date(2026, 3, 2) in pay_f and date(2026, 3, 1) in pay_u   # 1 Mar 2026 is a Sunday
     assert all(d.weekday() < 5 for d in pay_f)
     assert pay_f[0] - pay_u[0] <= timedelta(days=2)
+
+
+def test_non_finite_quotes_rejected_at_the_boundary():
+    import pydantic
+    for bad in ("nan", "inf"):
+        with pytest.raises(pydantic.ValidationError):
+            MarketData.model_validate({"valuation_date": "2025-07-21",
+                                       "quotes": [{"bond_id": "B", "type": "yield", "value": bad}]})
+
+
+def test_calendar_registry_refuses_conflicting_redefinition():
+    from bondengine.calendar import Calendar, register_calendar
+    register_calendar(Calendar("TEST_CAL", holidays=frozenset({date(2025, 1, 1)})))
+    register_calendar(Calendar("TEST_CAL", holidays=frozenset({date(2025, 1, 1)})))   # identical: ok
+    with pytest.raises(ValueError, match="different holidays"):
+        register_calendar(Calendar("TEST_CAL", holidays=frozenset({date(2025, 1, 2)})))
+    with pytest.raises(ValueError, match="built in"):
+        register_calendar(Calendar("WEEKENDS", holidays=frozenset({date(2025, 1, 2)})))
+
+
+def test_bond_hash_is_cached_and_consistent_with_equality():
+    kw = dict(bond_id="H", issue_date=date(2020, 1, 1), maturity_date=date(2030, 1, 1),
+              coupon_rate=0.05)
+    assert Bond(**kw) == Bond(**kw) and hash(Bond(**kw)) == hash(Bond(**kw))
+    assert Bond(**kw) != Bond(**{**kw, "coupon_rate": 0.051})

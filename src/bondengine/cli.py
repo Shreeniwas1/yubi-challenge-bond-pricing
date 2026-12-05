@@ -167,7 +167,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
     print(f"    priced {result.ok} | rejected {len(errors)} (bad term sheets / quotes, isolated per row)")
     t = result.timings_ms
     print(f"    {elapsed:.0f} ms end to end (prepare {t.get('prepare_ms', 0):.0f}, "
-          f"solve {t.get('solve_ms', 0):.0f}, analytics {t.get('analytics_ms', 0):.1f} ms)")
+          f"solve {t.get('solve_ms', 0):.0f}, analytics+z {t.get('analytics_and_z_ms', 0):.1f} ms)")
     print(f"    results -> {out / 'results.csv'}\n")
     print(_fmt_rows(result.rows, 10))
     if errors:

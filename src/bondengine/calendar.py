@@ -7,7 +7,6 @@ All dates are ``datetime.date``. The adjustment rules follow ISDA definitions
 
 from __future__ import annotations
 
-import calendar as _cal
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
@@ -24,12 +23,18 @@ class BusinessDayConvention(str, Enum):
     MODIFIED_PRECEDING = "MODIFIED_PRECEDING"
 
 
+_MONTH_DAYS = (0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
 def is_leap(year: int) -> bool:
-    return _cal.isleap(year)
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 
 
 def days_in_month(year: int, month: int) -> int:
-    return _cal.monthrange(year, month)[1]
+    # table lookup: calendar.monthrange also computes a weekday we never need
+    if month == 2 and is_leap(year):
+        return 29
+    return _MONTH_DAYS[month]
 
 
 def end_of_month(d: date) -> date:
@@ -126,9 +131,24 @@ WEEKENDS_ONLY = Calendar("WEEKENDS")
 _REGISTRY: dict[str, Calendar] = {c.name: c for c in (NULL_CALENDAR, WEEKENDS_ONLY)}
 
 
+_BUILTIN = frozenset(_REGISTRY)
+
+
 def register_calendar(cal: Calendar) -> None:
-    """Register a calendar (e.g. loaded from a market-data holiday file)."""
-    _REGISTRY[cal.name.upper()] = cal
+    """Register a calendar (e.g. loaded from a market-data holiday file).
+
+    The registry is process-wide, so silently replacing a definition would let
+    one batch/request change another's results. Re-registering an identical
+    calendar is a no-op; a conflicting definition or a built-in name is an error.
+    """
+    key = cal.name.upper()
+    existing = _REGISTRY.get(key)
+    if existing is not None and existing != cal:
+        if key in _BUILTIN:
+            raise ValueError(f"calendar {key!r} is built in and cannot be redefined")
+        raise ValueError(f"calendar {key!r} is already defined with different holidays; "
+                         f"use a new name (e.g. {key}_V2)")
+    _REGISTRY[key] = cal
 
 
 def get_calendar(name: str) -> Calendar:

@@ -108,6 +108,23 @@ class PackedFlows:
         return p, dp, d2p
 
 
+def initial_guess(packed: PackedFlows, target_dirty: np.ndarray) -> np.ndarray:
+    """Closed-form start: treat the bond as one zero-coupon flow at its cash-weighted mean time.
+
+    With S the undiscounted total and T the cash-weighted mean time,
+    P = S (1+y/f)^(-f T)  =>  y = f((S/P)^(1/(fT)) - 1). This is exact for
+    zero-coupon bonds and usually within a few bp for bullets, which cuts the
+    Newton iterations roughly in half.
+    """
+    S = np.bincount(packed.row, packed.amounts, packed.n) * packed.scale
+    St = np.bincount(packed.row, packed.amounts * packed.times, packed.n) * packed.scale
+    with np.errstate(divide="ignore", invalid="ignore"):
+        T = np.where(S > 0, St / S, 0.0)
+        y0 = packed.freq * ((S / target_dirty) ** (1.0 / (packed.freq * T)) - 1.0)
+    y0 = np.where(np.isfinite(y0) & (T > 1e-9), y0, 0.05)
+    return np.clip(y0, MIN_YIELD + 1e-6, 2.0)
+
+
 def solve_yields(packed: PackedFlows, target_dirty: np.ndarray,
                  flows: list[LiveFlows] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Vectorised Newton; returns (yields, converged_mask).
@@ -116,11 +133,13 @@ def solve_yields(packed: PackedFlows, target_dirty: np.ndarray,
     cost tracks the hardest bonds rather than ``n_rows * max_iterations``.
     """
     n = target_dirty.shape[0]
-    y = np.full(n, 0.05)
+    y = initial_guess(packed, target_dirty)
     done = np.zeros(n, dtype=bool)
     active = np.arange(n)
+    sub = packed
     for _ in range(NEWTON_ITERS):
-        sub = packed.take(active)
+        if active.size != sub.n:          # re-pack only when the active set shrinks
+            sub = packed.take(active)
         ya = y[active]
         p, dp, _ = sub.price_and_derivs(ya)
         safe = np.where(dp != 0.0, dp, 1.0)
@@ -144,6 +163,54 @@ def solve_yields(packed: PackedFlows, target_dirty: np.ndarray,
             except PricingError:
                 y[i] = np.nan
     return y, done
+
+
+def solve_z_spreads(flows: list[LiveFlows], curves: list[ZeroCurve],
+                    target_dirty: np.ndarray) -> np.ndarray:
+    """Vectorised Z-spread: P(s) = scale * sum a * exp(-(z(t)+s) t), t = ACT/365F.
+
+    P is strictly decreasing and convex in s too, so the same Newton argument
+    applies. Rows that fail to converge fall back to the scalar solver (NaN if
+    no spread exists).
+    """
+    packed = PackedFlows.pack(flows)
+    settle = np.repeat(np.array([lf.settlement.toordinal() for lf in flows]),
+                       np.diff(packed.offsets))
+    pay = np.fromiter((d.toordinal() for lf in flows for d in lf.pay_dates), dtype=float,
+                      count=packed.amounts.size)
+    ct = (pay - settle) / 365.0
+    zr = np.empty_like(ct)
+    by_curve: dict[str, list[int]] = {}
+    for i, c in enumerate(curves):
+        by_curve.setdefault(c.name, []).append(i)
+    curve_of = {c.name: c for c in curves}
+    for name, rows in by_curve.items():
+        c = curve_of[name]
+        m = np.isin(packed.row, rows)
+        zr[m] = np.interp(ct[m], c.tenors, c.rates)        # linear, flat extrapolation
+    base = packed.amounts * np.exp(-zr * ct)
+    n = packed.n
+    sp = np.zeros(n)
+    done = np.zeros(n, dtype=bool)
+    for _ in range(NEWTON_ITERS):
+        e = base * np.exp(-sp[packed.row] * ct)
+        p = np.bincount(packed.row, e, n) * packed.scale
+        dp = -np.bincount(packed.row, e * ct, n) * packed.scale
+        step = np.where(dp != 0.0, (p - target_dirty) / np.where(dp != 0.0, dp, 1.0), 0.0)
+        new = np.where(done, sp, np.clip(sp - step, -1.0, 10.0))
+        done |= np.abs(new - sp) <= 1e-14
+        sp = new
+        if done.all():
+            break
+    e = base * np.exp(-sp[packed.row] * ct)
+    p = np.bincount(packed.row, e, n) * packed.scale
+    done &= np.abs(p - target_dirty) <= 1e-9 * np.maximum(1.0, target_dirty)
+    for i in np.flatnonzero(~done):
+        try:
+            sp[i] = z_spread(flows[i], curves[i], float(target_dirty[i]))
+        except PricingError:
+            sp[i] = np.nan
+    return sp
 
 
 @dataclass
@@ -237,6 +304,12 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
         t2 = time.perf_counter()
         p, dp, d2p = packed.price_and_derivs(np.nan_to_num(y, nan=0.0))
         mod = -dp / p
+        zs = np.full(len(jobs), np.nan)
+        zrows = [i for i, j in enumerate(jobs)
+                 if j[3] is not None and j[0].type is not QuoteType.Z_SPREAD and np.isfinite(y[i])]
+        if zrows:
+            zs[zrows] = solve_z_spreads([flows[i] for i in zrows], [jobs[i][3] for i in zrows],
+                                        p[zrows])
         t3 = time.perf_counter()
         for i, (q, bond, lf, curve, _, _) in enumerate(jobs):
             if not np.isfinite(y[i]):
@@ -261,15 +334,16 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
                 "z_spread": None,
             }
             if curve is not None:
-                try:
-                    row["z_spread"] = q.value if q.type is QuoteType.Z_SPREAD else z_spread(
-                        lf, curve, float(p[i]))
-                except PricingError as exc:
-                    row["z_spread_error"] = str(exc)
+                if q.type is QuoteType.Z_SPREAD:
+                    row["z_spread"] = q.value
+                elif np.isfinite(zs[i]):
+                    row["z_spread"] = float(zs[i])
+                else:
+                    row["z_spread_error"] = "no spread over the curve reproduces the price"
             rows.append(row)
         t4 = time.perf_counter()
         timings = {"prepare_ms": (t1 - t0) * 1e3, "solve_ms": (t2 - t1) * 1e3,
-                   "analytics_ms": (t3 - t2) * 1e3, "assemble_ms": (t4 - t3) * 1e3}
+                   "analytics_and_z_ms": (t3 - t2) * 1e3, "assemble_ms": (t4 - t3) * 1e3}
     else:
         timings = {"prepare_ms": (t1 - t0) * 1e3}
     timings["total_ms"] = (time.perf_counter() - t0) * 1e3

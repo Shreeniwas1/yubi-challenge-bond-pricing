@@ -16,6 +16,7 @@ numbers can be audited against an independent reference):
 
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass
 from datetime import date
@@ -76,26 +77,39 @@ def _accrued(bond: Bond, flows: tuple[CashFlow, ...], settle: date) -> float:
     return total
 
 
+@lru_cache(maxsize=65536)
+def _bond_tables(bond: Bond) -> tuple[tuple[date, ...], tuple[float, ...]]:
+    """Settlement-independent part of discounting, computed once per bond.
+
+    ``steps[k]`` is the stepwise discount time from flow ``k-1`` to flow ``k``.
+    Only the first live flow's step depends on the settlement date, so pricing
+    the same bond at a new settlement costs one day-count evaluation plus
+    O(n) additions instead of O(n) day-count evaluations.
+    """
+    flows = build_cashflows(bond).flows
+    pays = tuple(cf.pay_date for cf in flows)
+    steps = (0.0,) + tuple(
+        _stepwise_time(bond, flows[k], None, pays[k - 1]) for k in range(1, len(flows)))
+    return pays, steps
+
+
 @lru_cache(maxsize=262144)
 def live_flows(bond: Bond, settlement: date) -> LiveFlows:
     cfs = build_cashflows(bond)
     if settlement < bond.issue_date:
         raise PricingError(f"{bond.bond_id}: settlement {settlement} before issue date {bond.issue_date}")
-    if settlement >= cfs.flows[-1].pay_date:
+    pays, steps = _bond_tables(bond)
+    if settlement >= pays[-1]:
         raise PricingError(f"{bond.bond_id}: bond has matured on or before settlement {settlement}")
-    amounts, times, dates = [], [], []
-    last = settlement
-    t = 0.0
-    for cf in cfs.flows:
-        if cf.pay_date <= settlement:
-            continue
-        t += _stepwise_time(bond, cf, settlement, last)
-        last = cf.pay_date
-        amounts.append(cf.amount)
+    j = bisect.bisect_right(pays, settlement)          # first flow paid after settlement
+    flows = cfs.flows
+    t = _stepwise_time(bond, flows[j], settlement, settlement)
+    times = [t]
+    for k in range(j + 1, len(flows)):
+        t += steps[k]                                   # same summation order as a direct loop
         times.append(t)
-        dates.append(cf.pay_date)
-    return LiveFlows(settlement, tuple(amounts), tuple(times), tuple(dates),
-                     cfs.notional_at(settlement), _accrued(bond, cfs.flows, settlement),
+    return LiveFlows(settlement, tuple(cf.amount for cf in flows[j:]), tuple(times), pays[j:],
+                     cfs.notional_at(settlement), _accrued(bond, flows, settlement),
                      bond.compounding)
 
 
@@ -105,9 +119,10 @@ def _pv_and_derivs(lf: LiveFlows, y: float) -> tuple[float, float, float]:
     base = 1.0 + y / f
     if base <= 0.0:
         raise PricingError(f"yield {y} is below the compounding floor {-f}")
+    lb = math.log1p(y / f)
     pv, d1, d2 = [], [], []
     for a, t in zip(lf.amounts, lf.times):
-        df = base ** (-f * t)
+        df = math.exp(-f * t * lb)
         pv.append(a * df)
         d1.append(a * df * t)
         d2.append(a * df * t * (f * t + 1.0))
@@ -133,30 +148,75 @@ def clean_price(bond: Bond, settlement: date, y: float) -> float:
     return _pv_and_derivs(lf, y)[0] - lf.accrued_amount * lf.scale
 
 
-def solve_yield(lf: LiveFlows, target_dirty: float, guess: float | None = None) -> float:
-    """Yield that reproduces ``target_dirty`` (safeguarded Newton-Raphson).
+def _pv_d1(lf: LiveFlows, y: float) -> tuple[float, float]:
+    """Dirty price and dP/dy only (the Newton inner loop needs nothing else)."""
+    f = lf.frequency
+    base = 1.0 + y / f
+    lb = math.log1p(y / f)
+    pv, d1 = [], []
+    for a, t in zip(lf.amounts, lf.times):
+        x = a * math.exp(-f * t * lb)
+        pv.append(x)
+        d1.append(x * t)
+    s = lf.scale
+    return math.fsum(pv) * s, -math.fsum(d1) * s / base
 
-    Price is strictly decreasing and convex in yield when all live cash flows are
-    positive, so the root is unique; Newton is kept inside a shrinking bracket and
-    falls back to bisection whenever a step would leave it.
+
+def _guess(lf: LiveFlows, target: float) -> float:
+    """Single-flow approximation at the cash-weighted mean time (exact for zeros)."""
+    total = math.fsum(lf.amounts) * lf.scale
+    if total <= 0.0:
+        return 0.05
+    tbar = math.fsum(a * t for a, t in zip(lf.amounts, lf.times)) * lf.scale / total
+    if tbar <= 1e-9:
+        return 0.05
+    f = lf.frequency
+    try:
+        y = f * ((total / target) ** (1.0 / (f * tbar)) - 1.0)
+    except (OverflowError, ZeroDivisionError):
+        return 0.05
+    return min(max(y, MIN_YIELD + 1e-6), 2.0)
+
+
+def solve_yield(lf: LiveFlows, target_dirty: float, guess: float | None = None) -> float:
+    """Yield that reproduces ``target_dirty``.
+
+    Fast path: unbracketed Newton from a closed-form guess. Price is strictly
+    decreasing and convex in yield when live cash flows are positive, so a step
+    from the right of the root lands on its left and from the left Newton rises
+    monotonically to the root: it cannot diverge. The result is accepted only
+    if it actually reproduces the price; otherwise (degenerate or adversarial
+    cash flows) a bracketed Newton/bisection solve decides, and raises if no
+    yield exists.
     """
     if not math.isfinite(target_dirty) or target_dirty <= 0.0:
         raise PricingError(f"price must be positive and finite, got {target_dirty}")
-    f = lf.frequency
+    y = guess if guess is not None else _guess(lf, target_dirty)
+    for _ in range(50):
+        p, dp = _pv_d1(lf, y)
+        if dp == 0.0:
+            break
+        y_new = max(y - (p - target_dirty) / dp, MIN_YIELD + 1e-6)
+        if abs(y_new - y) <= YIELD_TOL * max(1.0, abs(y)):
+            if abs(_pv_d1(lf, y_new)[0] - target_dirty) <= 1e-10 * max(1.0, target_dirty):
+                return y_new
+            break
+        y = y_new
+    return _solve_yield_bracketed(lf, target_dirty)
+
+
+def _solve_yield_bracketed(lf: LiveFlows, target_dirty: float) -> float:
     lo, hi = MIN_YIELD, 1.0
-    p_lo = _pv_and_derivs(lf, lo)[0] if len(lf.amounts) else 0.0
-    while _pv_and_derivs(lf, hi)[0] > target_dirty:
+    p_lo = _pv_d1(lf, lo)[0]
+    while _pv_d1(lf, hi)[0] > target_dirty:
         hi = hi * 2.0 + 1.0
         if hi > 1e6:
             raise PricingError(f"price {target_dirty} implies a yield above 1e6")
     if p_lo < target_dirty:
-        raise PricingError(f"price {target_dirty} exceeds the undiscounted cash flows")
-
-    y = guess if guess is not None and lo < guess < hi else 0.05
-    if not lo < y < hi:
-        y = 0.5 * (lo + hi)
+        raise PricingError(f"price {target_dirty} exceeds the cash flows discounted at {MIN_YIELD:.0%}")
+    y = 0.5 * (lo + hi)
     for _ in range(MAX_ITER):
-        p, dp, _ = _pv_and_derivs(lf, y)
+        p, dp = _pv_d1(lf, y)
         diff = p - target_dirty
         if diff == 0.0:
             return y
@@ -164,11 +224,10 @@ def solve_yield(lf: LiveFlows, target_dirty: float, guess: float | None = None) 
             lo = y          # price too high -> yield must rise
         else:
             hi = y
-        step = diff / dp if dp != 0.0 else 0.0
-        y_new = y - step
-        if not (lo < y_new < hi) or dp == 0.0:
+        y_new = y - diff / dp if dp != 0.0 else 0.5 * (lo + hi)
+        if not (lo < y_new < hi):
             y_new = 0.5 * (lo + hi)
-        if abs(y_new - y) <= YIELD_TOL * max(1.0, abs(y)):
+        if abs(y_new - y) <= YIELD_TOL * max(1.0, abs(y)) or hi - lo <= YIELD_TOL:
             return y_new
         y = y_new
     raise PricingError("yield solver did not converge")

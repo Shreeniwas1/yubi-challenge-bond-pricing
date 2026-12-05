@@ -59,18 +59,22 @@ def generate_schedule(
     seed = termination
     exit_date = first_date if first_date is not None else effective
     periods = 1
+    last_adj = adj(termination, convention)     # adjusted value of dates[-1], kept in step
     while True:
         temp = _shift(seed, -periods * tenor_months, end_of_month)
         if temp < exit_date:
-            if first_date is not None and adj(dates[-1], convention) != adj(first_date, convention):
+            if first_date is not None and last_adj != adj(first_date, convention):
                 dates.append(first_date)
                 regular.append(False)
+                last_adj = adj(first_date, convention)
             break
-        if adj(dates[-1], convention) != adj(temp, convention):
+        temp_adj = adj(temp, convention)
+        if last_adj != temp_adj:
             dates.append(temp)
             regular.append(True)
+            last_adj = temp_adj
         periods += 1
-    if adj(dates[-1], convention) != adj(effective, convention):
+    if last_adj != adj(effective, convention):
         dates.append(effective)
         regular.append(False)
     dates.reverse()

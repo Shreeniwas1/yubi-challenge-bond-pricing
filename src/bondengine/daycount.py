@@ -116,9 +116,15 @@ def act_act_icma(d1: date, d2: date, ref_start: Optional[date] = None,
                     + act_act_icma(rs, d2, rs, re))
         return act_act_icma(d1, d2, prev_ref, rs)
 
-    # Long last coupon: d1 in the reference period, d2 beyond its end.
+    # Accrual starts before the reference period AND ends after it (a stub whose
+    # payment is rolled past its reference end, e.g. onto the next business
+    # day). QuantLib rejects this; we split at the reference start: the part
+    # before it is measured on the preceding notional period, the rest as a
+    # long last period.
     if rs > d1:
-        raise ValueError("invalid dates: d1 < refPeriodStart < refPeriodEnd < d2")
+        prev_ref = add_months(rs, -months)
+        return act_act_icma(d1, rs, prev_ref, rs) + act_act_icma(rs, d2, rs, re)
+    # Long last coupon: d1 in the reference period, d2 beyond its end.
     total = act_act_icma(d1, re, rs, re)
     i = 0
     while True:
