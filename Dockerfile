@@ -6,7 +6,6 @@ COPY --from=uv /uv /usr/local/bin/uv
 
 ENV UV_FROZEN=1 \
     UV_LINK_MODE=copy \
-    UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
