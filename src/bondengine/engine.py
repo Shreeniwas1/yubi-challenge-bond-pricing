@@ -224,9 +224,31 @@ class BatchResult:
         return len(self.rows)
 
 
-def load_calendars(market: MarketData) -> None:
+def load_calendars(market: MarketData) -> dict[str, str]:
+    """Register the market file's holiday calendars; returns {name: error} for rejected ones.
+
+    A rejected calendar (built-in name, or conflicting with an existing
+    definition) must not be priced with the *other* definition, so bonds that use
+    it are failed per quote rather than silently priced on the wrong holidays.
+    """
+    bad: dict[str, str] = {}
     for name, days in market.holidays.items():
-        register_calendar(Calendar(name.upper(), WEEKENDS_ONLY.weekend, frozenset(days)))
+        try:
+            register_calendar(Calendar(name.upper(), WEEKENDS_ONLY.weekend, frozenset(days)))
+        except ValueError as exc:
+            bad[name.upper()] = str(exc)
+    return bad
+
+
+def load_curves(market: MarketData) -> tuple[dict[str, ZeroCurve], dict[str, str]]:
+    curves: dict[str, ZeroCurve] = {}
+    bad: dict[str, str] = {}
+    for k, v in market.curves.items():
+        try:
+            curves[k] = ZeroCurve.from_points(k, [(p.tenor_years, p.zero_rate) for p in v])
+        except ValueError as exc:
+            bad[k] = str(exc)
+    return curves, bad
 
 
 def parse_term_sheets(raw: Iterable[dict]) -> tuple[dict[str, Bond], list[dict]]:
@@ -251,9 +273,8 @@ def _msg(exc: Exception) -> str:
 
 def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
     t0 = time.perf_counter()
-    load_calendars(market)
-    curves = {k: ZeroCurve.from_points(k, [(p.tenor_years, p.zero_rate) for p in v])
-              for k, v in market.curves.items()}
+    bad_calendars = load_calendars(market)
+    curves, bad_curves = load_curves(market)
     errors: list[dict] = []
 
     jobs: list[tuple] = []       # (quote, bond, live_flows, target_dirty or None, given_ytm or None)
@@ -262,11 +283,15 @@ def price_batch(bonds: dict[str, Bond], market: MarketData) -> BatchResult:
             bond = bonds.get(q.bond_id)
             if bond is None:
                 raise PricingError(f"no term sheet for bond_id {q.bond_id!r}")
+            if bond.calendar in bad_calendars:
+                raise PricingError(f"calendar {bond.calendar}: {bad_calendars[bond.calendar]}")
             settle = q.settlement_date or bond.settlement_date(market.valuation_date)
             lf = live_flows(bond, settle)
             curve = None
             if q.curve is not None:
                 curve = curves.get(q.curve)
+                if q.curve in bad_curves:
+                    raise PricingError(bad_curves[q.curve])
                 if curve is None:
                     raise PricingError(f"unknown curve {q.curve!r}")
             acc = lf.accrued_amount * lf.scale

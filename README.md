@@ -85,7 +85,7 @@ term sheet (JSON/CSV) ──► models.TermSheet (pydantic validation, presets)
 | `bench.py` | Benchmarks: repeated trials with 95% confidence intervals, bootstrap percentile CIs, scaling, multi-core |
 | `validation.py`, `reference.py` | Accuracy report: error distributions against the QuantLib oracle (dev dependency only) |
 
-## Tests (`tests/`, 91 tests, about 20 s)
+## Tests (`tests/`, 140 tests, about 50 s, 92% line coverage)
 
 - **`test_parity_quantlib.py`**: Hypothesis generates random bonds across every day count, frequency, calendar, business-day convention, end-of-month rule and stub type. For each one it checks the coupon schedule, clean, dirty and accrued, duration, convexity and yield against QuantLib 1.38.
 - **`test_invariants.py`**: properties that need no oracle:
@@ -103,6 +103,7 @@ term sheet (JSON/CSV) ──► models.TermSheet (pydantic validation, presets)
   - batch results don't depend on quote order
   - Z-spread round trip
   - adversarial inputs are rejected
+- **`test_stress.py`**: Hypothesis fuzzing of term sheets, quotes, market files, CSV and API bodies (none may crash the batch or return a 5xx; every input becomes exactly one result or one error); a 20,000-bond book; extreme bonds (100 years, ±200% yields, price 0.01); determinism under shuffling and duplication. It found four real bugs, now fixed, each with a regression test.
 - **`test_daycount.py`**: published ISDA Act/Act examples, 30/360 variants and business-day conventions.
 - **`test_api.py`**, **`test_io_sample.py`**: the API contract, CSV/JSON loading, deterministic sample generation, and isolation of bad rows.
 

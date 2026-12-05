@@ -59,6 +59,13 @@ Memory is about 24 B per cash flow in packed form.
 **What happens on bad input?**
 Validation runs per row at the boundary (pydantic; non-finite numbers rejected). Every failure becomes a `{bond_id, stage, error}` record and the batch continues. A Hypothesis stress test checks conservation: every input ends up as exactly one result row or one error.
 
+**Did the stress testing find anything?**
+Yes, four bugs, all fixed and each pinned by a regression test:
+1. A huge `settlement_days` overflowed date arithmetic: an `OverflowError`, so HTTP 500. It is now bounded to 0..30, and the API maps `ArithmeticError` to 422.
+2. A non-string `day_count` raised `AttributeError` inside a pydantic validator, which pydantic doesn't wrap: HTTP 500.
+3. An empty curve aborted the whole batch.
+4. A holiday calendar that conflicted with an existing one aborted the batch. It now fails only the quotes on that calendar; pricing them on the other definition would be silently wrong.
+
 **Where did AI get it wrong?**
 See `docs/AI_AUDIT.md`. The headline case: the schedule end-of-month logic was "recalled" from QuantLib and was wrong. Differential property testing caught it in seconds, and reading the real source fixed it.
 

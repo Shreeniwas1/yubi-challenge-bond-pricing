@@ -79,7 +79,11 @@ class TermSheet(BaseModel):
     @field_validator("day_count", mode="before")
     @classmethod
     def _dc(cls, v):
-        return DayCount.parse(v) if v not in (None, "") else None
+        if v is None or v == "":
+            return None
+        if not isinstance(v, str):     # DayCount is a str enum, so members pass
+            raise ValueError(f"day_count must be a string, got {type(v).__name__}")
+        return DayCount.parse(v)
 
     @field_validator("accrual_convention", "payment_convention", mode="before")
     @classmethod
