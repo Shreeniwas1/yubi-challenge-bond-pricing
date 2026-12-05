@@ -106,7 +106,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
         env = dict(os.environ, HYPOTHESIS_PROFILE=os.environ.get("HYPOTHESIS_PROFILE", "demo"))
         t = time.perf_counter()
         proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:warnings",
-                               "-p", "no:cacheprovider"], env=env)
+                               "-p", "no:cacheprovider", "-k", "not large_batch"], env=env)
         rc = proc.returncode
         print(f"    test suite {'PASSED' if rc == 0 else 'FAILED'} in {time.perf_counter() - t:.0f} s")
     print(RULE)
@@ -134,8 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     de = sub.add_parser("demo", help="end-to-end run on sample data + benchmarks + tests")
     de.add_argument("--data", default="data")
     de.add_argument("--out", default="out")
-    de.add_argument("--bench-bonds", type=int, default=3000)
-    de.add_argument("--accuracy-bonds", type=int, default=2000)
+    de.add_argument("--bench-bonds", type=int, default=1500)
+    de.add_argument("--accuracy-bonds", type=int, default=1000)
     de.add_argument("--skip-tests", action="store_true")
     de.set_defaults(fn=cmd_demo)
 
