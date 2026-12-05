@@ -26,7 +26,8 @@ PRESETS: dict[str, dict] = {
     "US_TSY": dict(frequency=2, day_count="ACT/ACT-ICMA", settlement_days=1),
     "US_CORP": dict(frequency=2, day_count="30/360-US", settlement_days=2),
     "EUR_GOVT": dict(frequency=1, day_count="ACT/ACT-ICMA", settlement_days=2),
-    "UK_GILT": dict(frequency=2, day_count="ACT/ACT-ICMA", settlement_days=1),
+    "UK_GILT": dict(frequency=2, day_count="ACT/ACT-ICMA", settlement_days=1,
+                    ex_coupon_days=7, ex_coupon_business=True),
 }
 
 
@@ -66,6 +67,8 @@ class TermSheet(BaseModel):
     yield_frequency: Optional[int] = None
     step_coupons: list[StepCoupon] = Field(default_factory=list)
     amortization: list[Amortization] = Field(default_factory=list)
+    ex_coupon_days: Optional[int] = None
+    ex_coupon_business: Optional[bool] = None
 
     @field_validator("day_count", mode="before")
     @classmethod
@@ -78,7 +81,7 @@ class TermSheet(BaseModel):
         return v.strip().upper().replace(" ", "_") if isinstance(v, str) else v
 
     @field_validator("first_coupon_date", "preset", "frequency", "settlement_days",
-                     "yield_frequency", mode="before")
+                     "yield_frequency", "ex_coupon_days", "ex_coupon_business", mode="before")
     @classmethod
     def _blank_is_none(cls, v):
         return None if v == "" else v
@@ -98,6 +101,10 @@ class TermSheet(BaseModel):
             self.day_count = DayCount.ACT_ACT_ICMA
         if self.settlement_days is None:
             self.settlement_days = 1
+        if self.ex_coupon_days is None:
+            self.ex_coupon_days = 0
+        if self.ex_coupon_business is None:
+            self.ex_coupon_business = False
         return self
 
     def to_bond(self) -> Bond:
@@ -119,6 +126,8 @@ class TermSheet(BaseModel):
             yield_frequency=self.yield_frequency,
             step_coupons=tuple(sorted((s.effective_from, s.rate) for s in self.step_coupons)),
             amortization=tuple(sorted((a.date, a.percent_of_face) for a in self.amortization)),
+            ex_coupon_days=self.ex_coupon_days,           # type: ignore[arg-type]
+            ex_coupon_business=self.ex_coupon_business,   # type: ignore[arg-type]
         )
 
 

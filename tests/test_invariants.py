@@ -72,7 +72,10 @@ def test_accrued_bounded_by_current_coupon(bs):
     acc_amount = live_flows(bond, settle).accrued_amount
     nxt = next(cf for cf in cfs.flows if cf.pay_date > settle)
     coupon = sum(cf.amount for cf in cfs.flows if cf.is_coupon and cf.pay_date == nxt.pay_date)
-    assert -1e-12 <= acc_amount <= coupon + 1e-9
+    if nxt.is_coupon and nxt.ex_date is not None and nxt.ex_date <= settle:
+        assert -coupon - 1e-9 <= acc_amount <= 1e-12      # ex-coupon: rebate to the buyer
+    else:
+        assert -1e-12 <= acc_amount <= coupon + 1e-9
 
 
 @S
@@ -311,3 +314,20 @@ def test_bond_hash_is_cached_and_consistent_with_equality():
               coupon_rate=0.05)
     assert Bond(**kw) == Bond(**kw) and hash(Bond(**kw)) == hash(Bond(**kw))
     assert Bond(**kw) != Bond(**{**kw, "coupon_rate": 0.051})
+
+
+def test_ex_coupon_gilt_style():
+    """7 business days ex-dividend: coupon excluded, negative accrued, price continuous."""
+    bond = Bond("G", date(2020, 1, 22), date(2030, 1, 22), 0.04, 2, DayCount.ACT_ACT_ICMA,
+                ex_coupon_days=7, ex_coupon_business=True)
+    pay = date(2025, 7, 22)                        # Tuesday
+    ex = date(2025, 7, 11)                         # 7 business days earlier
+    assert next(cf for cf in build_cashflows(bond).flows if cf.pay_date == pay).ex_date == ex
+    cum, xd = live_flows(bond, date(2025, 7, 10)), live_flows(bond, ex)
+    assert cum.amounts[0] > 0 and xd.amounts[0] == 0.0
+    assert accrued_interest(bond, date(2025, 7, 10)) > 0 > accrued_interest(bond, ex)
+    # dirty price drops by ~the coupon across the ex date; clean price barely moves
+    d_cum, d_xd = dirty_price(bond, date(2025, 7, 10), 0.05), dirty_price(bond, ex, 0.05)
+    assert 1.9 < d_cum - d_xd < 2.1
+    assert abs(clean_price(bond, date(2025, 7, 10), 0.05) - clean_price(bond, ex, 0.05)) < 0.02
+    assert accrued_interest(bond, pay) == 0.0

@@ -19,7 +19,7 @@ Supported term-sheet features
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 from typing import Optional
 
@@ -51,6 +51,10 @@ class Bond:
     step_coupons: tuple[tuple[date, float], ...] = field(default=())
     # ((date, % of original face repaid), ...); dates must be coupon dates
     amortization: tuple[tuple[date, float], ...] = field(default=())
+    # Ex-coupon period: a buyer settling on/after (payment date - n days) does not
+    # receive that coupon, and accrued interest turns negative.
+    ex_coupon_days: int = 0
+    ex_coupon_business: bool = False        # count business days (else calendar days)
 
     def __hash__(self) -> int:
         # Bonds key every cache; hash the 17 fields once instead of on every lookup.
@@ -66,6 +70,8 @@ class Bond:
             raise ValueError(f"{self.bond_id}: coupon_rate {self.coupon_rate} outside (-50%, 100%)")
         if self.face <= 0 or self.redemption <= 0:
             raise ValueError(f"{self.bond_id}: face and redemption must be positive")
+        if not 0 <= self.ex_coupon_days <= 60:
+            raise ValueError(f"{self.bond_id}: ex_coupon_days must be in [0, 60]")
         if self.settlement_days < 0:
             raise ValueError(f"{self.bond_id}: settlement_days must be >= 0")
         if self.frequency == 0 and (self.step_coupons or self.amortization):
@@ -116,6 +122,7 @@ class CashFlow:
     accrual_end: Optional[date] = None
     ref_start: Optional[date] = None
     ref_end: Optional[date] = None
+    ex_date: Optional[date] = None    # first settlement date that no longer earns this coupon
 
 
 @dataclass(frozen=True)
@@ -131,6 +138,14 @@ class CashFlowSet:
             if not cf.is_coupon and cf.pay_date <= d:
                 out -= cf.amount
         return out
+
+
+def ex_coupon_date(bond: Bond, pay_date: date) -> Optional[date]:
+    if bond.ex_coupon_days == 0:
+        return None
+    if bond.ex_coupon_business:
+        return bond.cal.advance_business_days(pay_date, -bond.ex_coupon_days)
+    return pay_date - timedelta(days=bond.ex_coupon_days)
 
 
 @lru_cache(maxsize=65536)
@@ -171,7 +186,9 @@ def build_cashflows(bond: Bond) -> CashFlowSet:
             rs, re = start, end
         rate = bond.coupon_rate_at(start)
         amount = outstanding * rate * year_fraction(bond.day_count, start, end, rs, re)
-        flows.append(CashFlow(pay(end), amount, True, outstanding, rate, start, end, rs, re))
+        pay_date = pay(end)
+        flows.append(CashFlow(pay_date, amount, True, outstanding, rate, start, end, rs, re,
+                              ex_coupon_date(bond, pay_date)))
         if end in amort:
             principal = bond.face * amort[end] / 100.0
             flows.append(CashFlow(pay(end), principal, False))

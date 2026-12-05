@@ -45,9 +45,12 @@ def schedule(b: Bond) -> ql.Schedule:
 
 
 def ql_bond(b: Bond) -> ql.FixedRateBond:
+    ex_cal = calendar(b.calendar) if b.ex_coupon_business else ql.NullCalendar()
+    ex_period = ql.Period(b.ex_coupon_days, ql.Days) if b.ex_coupon_days else ql.Period()
     return ql.FixedRateBond(b.settlement_days, b.face, schedule(b), [b.coupon_rate],
                             day_counter(b.day_count), _BDC[b.payment_convention], b.redemption,
-                            qd(b.issue_date), calendar(b.calendar))
+                            qd(b.issue_date), calendar(b.calendar), ex_period, ex_cal,
+                            ql.Unadjusted, False)
 
 
 def ql_analytics(b: Bond, settle: date, ytm: float) -> dict:

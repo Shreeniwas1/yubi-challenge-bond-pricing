@@ -49,6 +49,8 @@ def bullet_bonds(draw, with_stubs: bool = True, calendars=("NULL", "WEEKENDS")) 
         end_of_month=eom,
         first_coupon_date=first,
         redemption=draw(st.sampled_from([100.0, 100.0, 101.5])),
+        ex_coupon_days=draw(st.sampled_from([0, 0, 0, 3, 7, 10])),
+        ex_coupon_business=draw(st.booleans()),
     )
 
 

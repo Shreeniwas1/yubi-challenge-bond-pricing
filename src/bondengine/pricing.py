@@ -71,9 +71,15 @@ def _accrued(bond: Bond, flows: tuple[CashFlow, ...], settle: date) -> float:
     total = 0.0
     for cf in flows:
         if cf.is_coupon and cf.pay_date == nxt and cf.accrual_start < settle <= cf.pay_date:
-            end = min(settle, cf.accrual_end)
-            total += cf.nominal * cf.rate * year_fraction(
-                bond.day_count, cf.accrual_start, end, cf.ref_start, cf.ref_end)
+            if cf.ex_date is not None and cf.ex_date <= settle:
+                # ex-coupon: the seller keeps the whole coupon, so the buyer is
+                # compensated for the days from settlement to the period end
+                total -= cf.nominal * cf.rate * year_fraction(
+                    bond.day_count, settle, max(settle, cf.accrual_end), cf.ref_start, cf.ref_end)
+            else:
+                end = min(settle, cf.accrual_end)
+                total += cf.nominal * cf.rate * year_fraction(
+                    bond.day_count, cf.accrual_start, end, cf.ref_start, cf.ref_end)
     return total
 
 
@@ -108,7 +114,9 @@ def live_flows(bond: Bond, settlement: date) -> LiveFlows:
     for k in range(j + 1, len(flows)):
         t += steps[k]                                   # same summation order as a direct loop
         times.append(t)
-    return LiveFlows(settlement, tuple(cf.amount for cf in flows[j:]), tuple(times), pays[j:],
+    amounts = tuple(0.0 if cf.ex_date is not None and cf.ex_date <= settlement else cf.amount
+                    for cf in flows[j:])
+    return LiveFlows(settlement, amounts, tuple(times), pays[j:],
                      cfs.notional_at(settlement), _accrued(bond, flows, settlement),
                      bond.compounding)
 
