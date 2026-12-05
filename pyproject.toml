@@ -1,0 +1,34 @@
+[project]
+name = "bondengine"
+version = "1.0.0"
+description = "Deterministic, high-throughput fixed-rate bond pricing engine"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy==2.2.6",
+    "pydantic==2.11.7",
+    "fastapi==0.116.1",
+    "uvicorn==0.35.0",
+]
+
+[project.scripts]
+bondengine = "bondengine.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest==8.4.1",
+    "hypothesis==6.135.26",
+    "QuantLib==1.38",
+    "httpx==0.28.1",
+]
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bondengine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
