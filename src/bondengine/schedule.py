@@ -76,28 +76,16 @@ def generate_schedule(
     dates.reverse()
     regular.reverse()
 
-    # Business-day adjustment.
-    if end_of_month and _is_business_eom(calendar, seed):
-        if convention is BusinessDayConvention.UNADJUSTED:
-            for i in range(1, len(dates) - 1):
-                dates[i] = _eom(dates[i])
-        else:
-            for i in range(1, len(dates) - 1):
-                dates[i] = calendar.business_end_of_month(dates[i])
-        d1, d2 = dates[0], dates[-1]
-        if termination_convention is not BusinessDayConvention.UNADJUSTED:
-            d1 = calendar.business_end_of_month(dates[0])
-            d2 = calendar.business_end_of_month(dates[-1])
-        else:
-            d2 = _eom(dates[-1])
-        if d1 != d2:
-            dates[0], dates[-1] = d1, d2
-    else:
+    # Business-day adjustment. The effective date follows the accrual convention,
+    # the maturity its own convention; interim roll dates go to month end first
+    # when the end-of-month rule applies (maturity on the last business day).
+    if convention is not BusinessDayConvention.UNADJUSTED:
         dates[0] = adj(dates[0], convention)
-        for i in range(1, len(dates) - 1):
-            dates[i] = adj(dates[i], convention)
-        if termination_convention is not BusinessDayConvention.UNADJUSTED:
-            dates[-1] = adj(dates[-1], termination_convention)
+    if termination_convention is not BusinessDayConvention.UNADJUSTED:
+        dates[-1] = adj(dates[-1], termination_convention)
+    eom_rule = end_of_month and calendar.is_business_end_of_month(seed)
+    for i in range(1, len(dates) - 1):
+        dates[i] = adj(_eom(dates[i]) if eom_rule else dates[i], convention)
 
     # Remove duplicates introduced by adjustment at either end.
     if len(dates) >= 2 and dates[-2] >= dates[-1]:
@@ -118,6 +106,3 @@ def generate_schedule(
 def _eom(d: date) -> date:
     return end_of_month(d)
 
-
-def _is_business_eom(calendar: Calendar, d: date) -> bool:
-    return calendar.is_business_end_of_month(d)
